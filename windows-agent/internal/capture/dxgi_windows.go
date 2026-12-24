@@ -258,6 +258,9 @@ func (d *DXGICapturer) CaptureBGRA(dst []byte) (int, int, bool, []byte, error) {
 
 	rowBytes := w * 4
 	pitch := int(mapped.RowPitch)
+	if mapped.PData == 0 || pitch < rowBytes {
+		return 0, 0, false, dst, fmt.Errorf("invalid mapped DXGI surface (ptr=0x%x pitch=%d rowBytes=%d)", mapped.PData, pitch, rowBytes)
+	}
 	srcSlice := unsafe.Slice((*byte)(unsafe.Pointer(mapped.PData)), pitch*h)
 	if pitch == rowBytes {
 		copy(dst, srcSlice[:needed])

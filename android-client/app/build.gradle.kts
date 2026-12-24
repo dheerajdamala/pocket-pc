@@ -12,14 +12,29 @@ android {
         applicationId = "com.pocketpc.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-phase1"
+        versionCode = 2
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        create("release") {
+            val storeFileEnv = System.getenv("POCKETPC_KEYSTORE_PATH")
+            if (!storeFileEnv.isNullOrBlank()) {
+                storeFile = file(storeFileEnv)
+                storePassword = System.getenv("POCKETPC_KEYSTORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("POCKETPC_KEY_ALIAS") ?: ""
+                keyPassword = System.getenv("POCKETPC_KEY_PASSWORD") ?: ""
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (!System.getenv("POCKETPC_KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -56,6 +71,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
     implementation("io.getstream:stream-webrtc-android:1.3.10")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

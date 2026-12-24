@@ -26,6 +26,7 @@ var (
 	procGlobalAlloc  = kernel32.NewProc("GlobalAlloc")
 	procGlobalLock   = kernel32.NewProc("GlobalLock")
 	procGlobalUnlock = kernel32.NewProc("GlobalUnlock")
+	procGlobalFree   = kernel32.NewProc("GlobalFree")
 	procGlobalSize   = kernel32.NewProc("GlobalSize")
 )
 
@@ -190,6 +191,7 @@ func SetText(text string) error {
 
 	rSet, _, err := procSetClipData.Call(cfUnicodeText, hMem)
 	if rSet == 0 {
+		procGlobalFree.Call(hMem)
 		return fmt.Errorf("SetClipboardData failed: %w", err)
 	}
 	return nil

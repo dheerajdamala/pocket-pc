@@ -1,5 +1,6 @@
 package com.pocketpc.app.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -11,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import com.pocketpc.app.signaling.ConnectionState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -359,13 +362,45 @@ private fun PairQrDialog(
     onPairJson: (String) -> Unit
 ) {
     var qrText by remember { mutableStateOf("") }
+    var scanError by remember { mutableStateOf<String?>(null) }
+
+    val qrLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val contents = result.contents
+        if (!contents.isNullOrBlank()) {
+            onPairJson(contents)
+        } else {
+            scanError = "QR scan cancelled or empty."
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Pair Windows Laptop") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = {
+                        scanError = null
+                        val options = ScanOptions().apply {
+                            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                            setPrompt("Scan the QR code displayed by pocketpc-agent --pair")
+                            setBeepEnabled(false)
+                            setOrientationLocked(false)
+                        }
+                        qrLauncher.launch(options)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.QrCodeScanner, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Scan QR Code with Camera")
+                }
+                scanError?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                }
+                HorizontalDivider()
                 Text(
-                    "Paste the QR JSON payload from pocketpc-agent --pair:",
+                    "Or paste the QR JSON payload manually:",
                     style = MaterialTheme.typography.bodySmall
                 )
                 OutlinedTextField(

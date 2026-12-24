@@ -1,13 +1,6 @@
-# PocketPC Next Steps
+# PocketPC Next Steps (Before Production Release)
 
-## Ready for Real-World Validation
-1. Deploy `infra/docker-compose.yml` (Signaling Server + `coturn`) behind TLS (`wss://`) on a public VM/VPS.
-2. Install Windows Agent using `windows-agent/install.ps1 -SignalingUrl "wss://..."`.
-3. Install `android-client/app/build/outputs/apk/debug/app-debug.apk` on a physical Android phone.
-4. Execute the cross-network test matrix (same Wi-Fi, mobile data, different Wi-Fi, TURN relay fallback, Wi-Fi <-> cellular handoff) and record results in `TEST_RESULTS.md`.
-
-## Remaining Enhancements
-- Implement WASAPI loopback remote PC audio streaming (`windows-agent/internal/audio`) + Opus RTP track.
-- Add CameraX/ML Kit live QR scanner to Android pairing dialog (currently accepts pasted QR JSON).
-- Add release keystore signing configuration for Play Store / production release APK.
-- Add Windows Inno Setup / WiX `.msi` wrapper around `install.ps1` if GUI installer is desired.
+1. **Physical Device Testing**: Attach a real Android phone (`adb devices`), install `app-debug.apk` (or a keystore-signed `app-release.apk`), run `windows-agent/pocketpc-agent.exe --pair`, and verify every tab end-to-end over Wi-Fi.
+2. **External / Worldwide Deployment**: Deploy `infra/docker-compose.yml` (`signaling-server` + `coturn`) on a public VM with DNS + TLS (`wss://`), then execute the cross-network matrix (mobile data, different Wi-Fi, TURN relay fallback, Wi-Fi <-> 4G/5G handoff).
+3. **Production APK Signing**: Set `POCKETPC_KEYSTORE_PATH`, `POCKETPC_KEYSTORE_PASSWORD`, `POCKETPC_KEY_ALIAS`, and `POCKETPC_KEY_PASSWORD` before running `gradle assembleRelease`.
+4. **System Audio Loopback**: On Windows laptops without a `Stereo Mix` DirectShow device, add a native WASAPI loopback (`IAudioCaptureClient`) backend or install a virtual loopback driver, and wire the Opus RTP track to WebRTC on Android.
