@@ -1,0 +1,31 @@
+services:
+  signaling:
+    build:
+      context: ../signaling-server
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8443:8443"
+    environment:
+      - POCKETPC_ADDR=:8443
+      - POCKETPC_STUN_URLS=stun:${DOMAIN}:3478
+      - POCKETPC_TURN_URLS=turn:${DOMAIN}:3478?transport=udp,turn:${DOMAIN}:3478?transport=tcp
+      - POCKETPC_TURN_SECRET=${TURN_SECRET}
+      - POCKETPC_TURN_TTL=3600
+
+  coturn:
+    image: coturn/coturn:4.6.2
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - "-n"
+      - "--log-file=stdout"
+      - "--listening-port=3478"
+      - "--use-auth-secret"
+      - "--static-auth-secret=${TURN_SECRET}"
+      - "--realm=${DOMAIN}"
+      - "--fingerprint"
+      - "--no-multicast-peers"
+      - "--no-loopback-peers"
+      - "--min-port=49152"
+      - "--max-port=65535"

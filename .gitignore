@@ -1,0 +1,25 @@
+# Binaries & build outputs
+*.exe
+*.dll
+*.so
+*.dylib
+*.apk
+*.aab
+build/
+.gradle/
+local.properties
+*.iml
+.idea/
+
+# Runtime state & secrets
+*.key
+*.pem
+*.crt
+allowlist.json
+identity.json
+audit.log
+.env
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,13 @@
+FROM golang:1.25-alpine AS builder
+WORKDIR /app
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -o /signaling-server ./cmd/server
+
+FROM alpine:3.20
+RUN adduser -D -u 10001 pocketpc
+USER pocketpc
+COPY --from=builder /signaling-server /usr/local/bin/signaling-server
+EXPOSE 8443
+ENTRYPOINT ["/usr/local/bin/signaling-server"]
