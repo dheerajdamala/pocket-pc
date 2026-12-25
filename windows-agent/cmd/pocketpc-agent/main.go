@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -27,6 +28,23 @@ func main() {
 		revokeID     = flag.String("revoke", "", "Revoke a paired device by device_id and exit")
 	)
 	flag.Parse()
+
+	// Single-instance guard for background/UI mode (skip for one-shot CLI queries)
+	if !*listDevices && *revokeID == "" {
+		if h, exists := acquireSingleInstance(`Local\PocketPCAgent_SingleInstance`); exists {
+			fmt.Println("PocketPC Agent is already running.")
+			return
+		} else if h != 0 {
+			defer syscall.CloseHandle(h)
+		}
+	}
+
+	// Sanitize signaling URL
+	sig := strings.TrimSpace(*signalingURL)
+	if !strings.HasPrefix(sig, "ws://") && !strings.HasPrefix(sig, "wss://") {
+		sig = "wss://pocketpc-signaling.onrender.com/ws"
+	}
+	*signalingURL = sig
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	ag, err := agent.New(agent.Config{

@@ -1,13 +1,16 @@
 package main
 
 import (
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"os/exec"
+	"strings"
 	"syscall"
 	"time"
 
@@ -21,15 +24,33 @@ func startLocalUI(ag *agent.Agent, signalingURL string, logger *slog.Logger) {
 		logger.Error("failed to start local UI server", "err", err)
 		return
 	}
+	tokBytes := make([]byte, 16)
+	_, _ = rand.Read(tokBytes)
+	csrfToken := hex.EncodeToString(tokBytes)
+
 	uiURL := fmt.Sprintf("http://%s", ln.Addr().String())
 	mux := http.NewServeMux()
 
+	requireToken := func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Header.Get("X-PocketPC-Token") != csrfToken {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return false
+		}
+		return true
+	}
+
+	pageHTML := strings.ReplaceAll(uiHTML, "__POCKETPC_CSRF__", csrfToken)
+
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(uiHTML))
+		w.Header().Set("X-Frame-Options", "DENY")
+		_, _ = w.Write([]byte(pageHTML))
 	})
 
 	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
+		if !requireToken(w, r) {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"device_name":   ag.DeviceName(),
@@ -42,6 +63,9 @@ func startLocalUI(ag *agent.Agent, signalingURL string, logger *slog.Logger) {
 	mux.HandleFunc("/api/pair-qr", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		if !requireToken(w, r) {
 			return
 		}
 		payload, _, err := ag.CreatePairingQR(120 * time.Second)
@@ -60,13 +84,15 @@ func startLocalUI(ag *agent.Agent, signalingURL string, logger *slog.Logger) {
 			"pairing_id": payload.PairingID,
 			"expires_at": payload.ExpiresAt,
 			"qr_png_b64": base64.StdEncoding.EncodeToString(png),
-			"raw_json":   string(rawJSON),
 		})
 	})
 
 	mux.HandleFunc("/api/revoke", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		if !requireToken(w, r) {
 			return
 		}
 		var body struct {
@@ -89,7 +115,6 @@ func startLocalUI(ag *agent.Agent, signalingURL string, logger *slog.Logger) {
 		_ = http.Serve(ln, mux)
 	}()
 
-	// Open standalone dark app window via Edge/Chrome --app mode, fallback to default browser
 	go openAppWindow(uiURL)
 	logger.Info("PocketPC control UI ready", "url", uiURL)
 }
@@ -147,8 +172,11 @@ const uiHTML = `<!doctype html>
     <div id="devices" class="muted">Loading...</div>
   </div>
 <script>
+const TOKEN = "__POCKETPC_CSRF__";
+const HEADERS = { "X-PocketPC-Token": TOKEN, "Content-Type": "application/json" };
 async function loadStatus() {
-  const r = await fetch('/api/status');
+  const r = await fetch('/api/status', { headers: HEADERS });
+  if (!r.ok) return;
   const d = await r.json();
   document.getElementById('info').innerHTML =
     '<b>' + d.device_name + '</b><br>Signaling: ' + d.signaling_url + '<br>ID: ' + d.device_id;
@@ -165,13 +193,13 @@ async function loadStatus() {
   }).join('');
 }
 async function genQR() {
-  const r = await fetch('/api/pair-qr', { method:'POST' });
+  const r = await fetch('/api/pair-qr', { method:'POST', headers: HEADERS });
   const d = await r.json();
   document.getElementById('qrImg').src = 'data:image/png;base64,' + d.qr_png_b64;
   document.getElementById('qrBox').style.display = 'block';
 }
 async function revoke(id) {
-  await fetch('/api/revoke', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({device_id:id}) });
+  await fetch('/api/revoke', { method:'POST', headers: HEADERS, body: JSON.stringify({device_id:id}) });
   loadStatus();
 }
 loadStatus();

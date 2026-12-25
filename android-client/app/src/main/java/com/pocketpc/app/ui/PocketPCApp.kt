@@ -275,6 +275,8 @@ fun PocketPCApp(viewModel: MainViewModel) {
                     tab = state.selectedTab,
                     deviceId = state.deviceId,
                     signalingUrl = state.pairedLaptop?.signalingUrl ?: "",
+                    biometricEnabled = viewModel.isBiometricEnabled(),
+                    onToggleBiometric = { viewModel.setBiometricEnabled(it) },
                     onUpdateSignalingUrl = { viewModel.updateSignalingUrl(it) },
                     onForgetLaptop = { viewModel.forgetLaptop() },
                     onOpenPair = { viewModel.setShowPairDialog(true) }
@@ -382,11 +384,14 @@ private fun PhaseModuleCard(
     tab: NavTab,
     deviceId: String,
     signalingUrl: String,
+    biometricEnabled: Boolean,
+    onToggleBiometric: (Boolean) -> Unit,
     onUpdateSignalingUrl: (String) -> Unit,
     onForgetLaptop: () -> Unit,
     onOpenPair: () -> Unit
 ) {
     var urlInput by remember(signalingUrl) { mutableStateOf(signalingUrl) }
+    var bioChecked by remember(biometricEnabled) { mutableStateOf(biometricEnabled) }
     var showForgetConfirm by remember { mutableStateOf(false) }
 
     Card(
@@ -435,6 +440,18 @@ private fun PhaseModuleCard(
                         TextButton(onClick = { showForgetConfirm = true }) {
                             Text("Forget Paired Laptop", color = MaterialTheme.colorScheme.error)
                         }
+                    }
+                    HorizontalDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("App Lock Preference", style = MaterialTheme.typography.bodyMedium)
+                            Text("Require biometric unlock (saved preference)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = bioChecked, onCheckedChange = { bioChecked = it; onToggleBiometric(it) })
                     }
                 }
                 else -> {

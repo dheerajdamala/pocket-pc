@@ -77,6 +77,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var pendingQr: QRPayload? = null
     private var activeSessionId: String? = null
     private var pendingStartStream = false
+    private var pendingShareUri: android.net.Uri? = null
     private var userDisconnected = false
     private var lastNormX = 0.5
     private var lastNormY = 0.5
@@ -205,6 +206,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             webRTCClient.filesChannelOpen.collect { open ->
                 _uiState.update { it.copy(filesChannelOpen = open) }
+                if (open) {
+                    val uri = pendingShareUri
+                    if (uri != null) {
+                        pendingShareUri = null
+                        _uiState.update { it.copy(statusMessage = "Uploading shared file to PC...") }
+                        filesRepo.uploadUri(uri)
+                    }
+                }
             }
         }
         viewModelScope.launch {
@@ -464,6 +473,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun filesCreateFolder(name: String) { viewModelScope.launch { filesRepo.createFolder(name) } }
     fun filesRename(path: String, newName: String) { viewModelScope.launch { filesRepo.renameEntry(path, newName) } }
     fun filesDelete(paths: List<String>) { viewModelScope.launch { filesRepo.deletePaths(paths) } }
+    fun queueSharedFileUpload(uri: android.net.Uri) {
+        if (_uiState.value.filesChannelOpen) {
+            filesUploadUris(listOf(uri))
+        } else {
+            pendingShareUri = uri
+            _uiState.update { it.copy(statusMessage = "Connecting to upload shared file...") }
+            startRemoteDesktop()
+        }
+    }
+
     fun filesUploadUris(uris: List<android.net.Uri>) {
         viewModelScope.launch { uris.forEach { filesRepo.uploadUri(it) } }
     }

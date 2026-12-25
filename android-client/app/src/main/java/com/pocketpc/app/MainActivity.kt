@@ -32,7 +32,7 @@ class MainActivity : ComponentActivity() {
                 if (sharedUri != null) {
                     androidx.compose.runtime.LaunchedEffect(sharedUri) {
                         vm.selectTab(NavTab.FILES)
-                        vm.filesUploadUris(listOf(sharedUri))
+                        vm.queueSharedFileUpload(sharedUri)
                     }
                 }
                 PocketPCApp(vm)
