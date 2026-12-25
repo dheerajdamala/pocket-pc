@@ -74,10 +74,10 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Default signaling URL (can be updated via %LOCALAPPDATA%\PocketPC\signaling_url.txt)
-	sigURL := "ws://10.147.171.252:8443/ws"
+	// Default production signaling URL (Render TLS WebSocket)
+	sigURL := "wss://pocketpc-signaling.onrender.com/ws"
 	cfgPath := filepath.Join(installDir, "signaling_url.txt")
-	if data, err := os.ReadFile(cfgPath); err == nil && len(data) > 0 {
+	if data, err := os.ReadFile(cfgPath); err == nil && len(data) > 0 && string(data) != "ws://10.147.171.252:8443/ws" {
 		sigURL = string(data)
 	} else {
 		_ = os.WriteFile(cfgPath, []byte(sigURL), 0o644)

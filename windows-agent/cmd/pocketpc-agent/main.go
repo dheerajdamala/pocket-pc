@@ -17,7 +17,7 @@ import (
 func main() {
 	var (
 		dataDir      = flag.String("data-dir", defaultDataDir(), "Directory for identity, allowlist, and audit logs")
-		signalingURL = flag.String("signaling", envOr("POCKETPC_SIGNALING_URL", "ws://127.0.0.1:8443/ws"), "Signaling WebSocket URL")
+		signalingURL = flag.String("signaling", envOr("POCKETPC_SIGNALING_URL", "wss://pocketpc-signaling.onrender.com/ws"), "Signaling WebSocket URL")
 		deviceName   = flag.String("name", "", "Display name for this Windows laptop")
 		pairMode        = flag.Bool("pair", false, "Generate a QR code for pairing and wait for connection")
 		requireApproval = flag.Bool("require-approval", false, "Prompt [y/N] on stdin before allowing paired devices to connect")
