@@ -27,7 +27,8 @@ fun AppsScreen(
     onRefreshProcesses: (String, String) -> Unit,
     onLaunchApp: (String) -> Unit,
     onWindowAction: (Int, String) -> Unit,
-    onTerminateProcess: (Int) -> Unit
+    onTerminateProcess: (Int) -> Unit,
+    onConnectClick: () -> Unit = {}
 ) {
     var selectedSection by remember { mutableIntStateOf(0) } // 0=Running, 1=Installed, 2=Processes
     var searchText by remember { mutableStateOf(state.searchQuery) }
@@ -44,11 +45,13 @@ fun AppsScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         if (!channelOpen) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    "Connect and start a remote session on the Desktop tab to manage apps and processes.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(24.dp)
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(24.dp)) {
+                    Text(
+                        "Remote session is not active yet.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(onClick = onConnectClick) { Text("Connect to Laptop") }
+                }
             }
             return
         }

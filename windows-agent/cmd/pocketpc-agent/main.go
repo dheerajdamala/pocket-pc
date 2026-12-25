@@ -19,9 +19,9 @@ func main() {
 		dataDir      = flag.String("data-dir", defaultDataDir(), "Directory for identity, allowlist, and audit logs")
 		signalingURL = flag.String("signaling", envOr("POCKETPC_SIGNALING_URL", "ws://127.0.0.1:8443/ws"), "Signaling WebSocket URL")
 		deviceName   = flag.String("name", "", "Display name for this Windows laptop")
-		pairMode     = flag.Bool("pair", false, "Generate a QR code for pairing and wait for connection")
-		autoApprove  = flag.Bool("auto-approve", false, "Automatically approve incoming sessions from paired devices")
-		targetFPS    = flag.Int("fps", 30, "Target remote desktop capture/encode FPS")
+		pairMode        = flag.Bool("pair", false, "Generate a QR code for pairing and wait for connection")
+		requireApproval = flag.Bool("require-approval", false, "Prompt [y/N] on stdin before allowing paired devices to connect")
+		targetFPS       = flag.Int("fps", 30, "Target remote desktop capture/encode FPS")
 		listDevices  = flag.Bool("list-devices", false, "List paired devices and exit")
 		revokeID     = flag.String("revoke", "", "Revoke a paired device by device_id and exit")
 	)
@@ -29,11 +29,11 @@ func main() {
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	ag, err := agent.New(agent.Config{
-		DataDir:      *dataDir,
-		DeviceName:   *deviceName,
-		SignalingURL: *signalingURL,
-		AutoApprove:  *autoApprove,
-		TargetFPS:    *targetFPS,
+		DataDir:         *dataDir,
+		DeviceName:      *deviceName,
+		SignalingURL:    *signalingURL,
+		RequireApproval: *requireApproval,
+		TargetFPS:       *targetFPS,
 	}, logger)
 	if err != nil {
 		logger.Error("failed to initialize agent", "err", err)

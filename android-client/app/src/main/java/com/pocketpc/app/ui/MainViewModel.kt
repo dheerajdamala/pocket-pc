@@ -75,6 +75,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val identity: DeviceIdentity = loadOrCreateIdentity()
     private var pendingQr: QRPayload? = null
     private var activeSessionId: String? = null
+    private var pendingStartStream = false
+    private var userDisconnected = false
+    private var lastNormX = 0.5
+    private var lastNormY = 0.5
 
     private val _uiState = MutableStateFlow(
         MainUiState(
@@ -150,7 +154,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         sendPairRequest(qr)
                     } else {
                         _uiState.value.pairedLaptop?.let { queryPeerStatus(it.agentId) }
+                        if (pendingStartStream) {
+                            pendingStartStream = false
+                            startRemoteDesktop()
+                        }
                     }
+                } else if ((st == ConnectionState.ERROR || st == ConnectionState.DISCONNECTED) &&
+                    !userDisconnected && _uiState.value.pairedLaptop != null
+                ) {
+                    kotlinx.coroutines.delay(3000)
+                    if (!userDisconnected && signalingClient.state.value == ConnectionState.DISCONNECTED ||
+                        !userDisconnected && signalingClient.state.value == ConnectionState.ERROR
+                    ) {
+                        _uiState.value.pairedLaptop?.let { signalingClient.connect(it.signalingUrl) }
+                    }
+                }
+            }
+        }
+        // Auto-reconnect on launch to remembered laptop
+        _uiState.value.pairedLaptop?.let { laptop ->
+            signalingClient.connect(laptop.signalingUrl)
+        }
+        viewModelScope.launch {
+            signalingClient.lastError.collect { err ->
+                if (!err.isNullOrBlank()) {
+                    _uiState.update { it.copy(statusMessage = "Connection error: $err") }
                 }
             }
         }
@@ -228,6 +256,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_uiState.value.signalingState == ConnectionState.AUTHENTICATED ||
             _uiState.value.signalingState == ConnectionState.CONNECTING
         ) {
+            userDisconnected = true
+            pendingStartStream = false
             endRemoteDesktop()
             signalingClient.disconnect()
             _uiState.update {
@@ -237,20 +267,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         } else {
+            userDisconnected = false
             signalingClient.connect(laptop.signalingUrl)
         }
     }
 
     fun startRemoteDesktop() {
-        val laptop = _uiState.value.pairedLaptop ?: return
+        val laptop = _uiState.value.pairedLaptop ?: run {
+            setShowPairDialog(true)
+            return
+        }
+        userDisconnected = false
         if (_uiState.value.signalingState != ConnectionState.AUTHENTICATED) {
+            pendingStartStream = true
             signalingClient.connect(laptop.signalingUrl)
-            _uiState.update { it.copy(statusMessage = "Connecting to signaling first...") }
+            _uiState.update { it.copy(statusMessage = "Connecting to laptop...") }
             return
         }
         val sid = UUID.randomUUID().toString()
         activeSessionId = sid
-        _uiState.update { it.copy(statusMessage = "Negotiating WebRTC session...") }
+        _uiState.update { it.copy(statusMessage = "Starting live desktop stream...") }
 
         webRTCClient.startSession(
             iceServers = signalingClient.iceServers.value,
@@ -287,6 +323,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun sendMouseMove(x: Double, y: Double) {
+        lastNormX = x
+        lastNormY = y
         webRTCClient.sendControl(JSONObject().apply {
             put("type", "mouse_move")
             put("x", x)
@@ -294,7 +332,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         })
     }
 
-    fun sendMouseButton(button: String, action: String, x: Double, y: Double) {
+    fun sendMouseButton(button: String, action: String, x: Double = lastNormX, y: Double = lastNormY) {
+        lastNormX = x
+        lastNormY = y
         webRTCClient.sendControl(JSONObject().apply {
             put("type", "mouse_button")
             put("button", button)
@@ -338,6 +378,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         })
     }
 
+    fun selectMonitor(index: Int) {
+        webRTCClient.sendControl(JSONObject().apply {
+            put("type", "select_monitor")
+            put("monitor", index)
+        })
+    }
+
+    fun updateSignalingUrl(newUrl: String) {
+        val laptop = _uiState.value.pairedLaptop ?: return
+        val trimmed = newUrl.trim()
+        if (trimmed.isEmpty()) return
+        val updated = laptop.copy(signalingUrl = trimmed)
+        savePairedLaptop(updated)
+        _uiState.update { it.copy(pairedLaptop = updated, statusMessage = "Updated signaling URL") }
+        signalingClient.connect(trimmed)
+    }
+
+    fun forgetLaptop() {
+        userDisconnected = true
+        pendingStartStream = false
+        endRemoteDesktop()
+        signalingClient.disconnect()
+        prefs.edit()
+            .remove("paired_agent_id")
+            .remove("paired_agent_name")
+            .remove("paired_agent_pub")
+            .remove("paired_signaling_url")
+            .apply()
+        _uiState.update { it.copy(pairedLaptop = null, statusMessage = "Laptop forgotten") }
+    }
+
     fun filesLoadDrives() { viewModelScope.launch { filesRepo.loadDrives() } }
     fun filesRefresh() { viewModelScope.launch { filesRepo.refresh() } }
     fun filesOpenPath(path: String) { viewModelScope.launch { filesRepo.navigateTo(path) } }
@@ -378,6 +449,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun sysRefreshSnapshot() { viewModelScope.launch { systemRepo.refreshSnapshot() } }
     fun sysSetProfile(p: String) { viewModelScope.launch { systemRepo.setProfile(p) } }
+    fun sysSetKeepAwake(enabled: Boolean) { viewModelScope.launch { systemRepo.setKeepAwake(enabled) } }
     fun sysRefreshServices(q: String) { viewModelScope.launch { systemRepo.refreshServices(q) } }
     fun sysControlService(name: String, action: String) { viewModelScope.launch { systemRepo.controlService(name, action) } }
     fun sysPowerAction(action: String) { viewModelScope.launch { systemRepo.powerAction(action) } }

@@ -23,7 +23,9 @@ data class DesktopStats(
     val width: Int = 0,
     val height: Int = 0,
     val codec: String = "H264",
-    val iceType: String = "unknown"
+    val iceType: String = "unknown",
+    val monitorCount: Int = 1,
+    val monitorIndex: Int = 0
 )
 
 class WebRTCClient(
@@ -175,7 +177,9 @@ class WebRTCClient(
                             width = obj.optInt("width", 0),
                             height = obj.optInt("height", 0),
                             codec = obj.optString("codec", "H264"),
-                            iceType = obj.optString("ice_type", "unknown")
+                            iceType = obj.optString("ice_type", "unknown"),
+                            monitorCount = obj.optInt("monitor_count", 1),
+                            monitorIndex = obj.optInt("monitor_index", 0)
                         )
                     }
                 } catch (_: Exception) {}

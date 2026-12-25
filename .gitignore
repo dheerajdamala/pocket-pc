@@ -1,11 +1,13 @@
 # Binaries & build outputs
 *.exe
+*.exe~
 *.dll
 *.so
 *.dylib
 *.apk
 *.aab
 build/
+release/
 .gradle/
 local.properties
 *.iml

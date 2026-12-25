@@ -33,7 +33,8 @@ fun TerminalScreen(
     onSendCommand: (String, Boolean) -> Unit,
     onInterrupt: () -> Unit,
     onClear: () -> Unit,
-    onSetFontSize: (Float) -> Unit
+    onSetFontSize: (Float) -> Unit,
+    onConnectClick: () -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     var commandText by remember { mutableStateOf("") }
@@ -48,11 +49,13 @@ fun TerminalScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         if (!channelOpen) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    "Connect and start a remote session on the Desktop tab to open a terminal.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(24.dp)
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(24.dp)) {
+                    Text(
+                        "Remote session is not active yet.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(onClick = onConnectClick) { Text("Connect to Laptop") }
+                }
             }
             return
         }

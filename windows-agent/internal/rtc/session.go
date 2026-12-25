@@ -23,13 +23,15 @@ import (
 )
 
 type SessionStats struct {
-	Type       string  `json:"type"`
-	CaptureFPS float64 `json:"capture_fps"`
-	EncodeFPS  float64 `json:"encode_fps"`
-	Width      int     `json:"width"`
-	Height     int     `json:"height"`
-	Codec      string  `json:"codec"`
-	ICEType    string  `json:"ice_type"`
+	Type         string  `json:"type"`
+	CaptureFPS   float64 `json:"capture_fps"`
+	EncodeFPS    float64 `json:"encode_fps"`
+	Width        int     `json:"width"`
+	Height       int     `json:"height"`
+	Codec        string  `json:"codec"`
+	ICEType      string  `json:"ice_type"`
+	MonitorCount int     `json:"monitor_count"`
+	MonitorIndex int     `json:"monitor_index"`
 }
 
 type Session struct {
@@ -51,13 +53,17 @@ type Session struct {
 	injector   *input.Injector
 	limiter    *input.RateLimiter
 
-	cancel context.CancelFunc
-	mu     sync.Mutex
-	closed bool
+	cancel     context.CancelFunc
+	streamDone chan struct{}
+	mu         sync.Mutex
+	closed     bool
 
 	captureFrames atomic.Uint64
 	encodeFrames  atomic.Uint64
 	iceType       atomic.Value
+	targetMonitor atomic.Int32
+	activeMonitor atomic.Int32
+	monitorCount  atomic.Int32
 }
 
 func NewSession(
@@ -167,6 +173,10 @@ func NewSession(
 				ctrl, err := input.ParseAndValidate(msg.Data)
 				if err != nil {
 					logger.Warn("rejected invalid control message", "err", err)
+					return
+				}
+				if ctrl.Type == "select_monitor" {
+					s.targetMonitor.Store(int32(ctrl.Monitor))
 					return
 				}
 				if err := s.injector.Execute(ctrl); err != nil {
@@ -294,14 +304,22 @@ func (s *Session) StartStreaming(parent context.Context, targetFPS int) error {
 		targetFPS = 30
 	}
 	ctx, cancel := context.WithCancel(parent)
-	s.cancel = cancel
-
 	capBackend, err := capture.NewCapturer(s.logger)
 	if err != nil {
+		cancel()
 		return err
 	}
 
-	go s.streamLoop(ctx, capBackend, targetFPS)
+	done := make(chan struct{})
+	s.mu.Lock()
+	s.cancel = cancel
+	s.streamDone = done
+	s.mu.Unlock()
+
+	go func() {
+		defer close(done)
+		s.streamLoop(ctx, capBackend, targetFPS)
+	}()
 	return nil
 }
 
@@ -325,11 +343,21 @@ func (s *Session) streamLoop(ctx context.Context, capBackend capture.Capturer, t
 	ticker := time.NewTicker(frameDur)
 	defer ticker.Stop()
 
+	s.monitorCount.Store(int32(capBackend.MonitorCount()))
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			wantMon := int(s.targetMonitor.Load())
+			curMon := int(s.activeMonitor.Load())
+			if wantMon != curMon {
+				if err := capBackend.SelectMonitor(wantMon); err == nil {
+					s.activeMonitor.Store(int32(wantMon))
+				} else {
+					s.targetMonitor.Store(int32(curMon))
+				}
+			}
 			w, h, changed, newBuf, err := capBackend.CaptureBGRA(buf)
 			buf = newBuf
 			if err != nil {
@@ -384,13 +412,15 @@ func (s *Session) streamLoop(ctx context.Context, capBackend capture.Capturer, t
 				lastLog = time.Now()
 
 				s.sendStats(SessionStats{
-					Type:       "session_stats",
-					CaptureFPS: capFPS,
-					EncodeFPS:  encFPS,
-					Width:      curW,
-					Height:     curH,
-					Codec:      enc.Codec(),
-					ICEType:    s.iceType.Load().(string),
+					Type:         "session_stats",
+					CaptureFPS:   capFPS,
+					EncodeFPS:    encFPS,
+					Width:        curW,
+					Height:       curH,
+					Codec:        enc.Codec(),
+					ICEType:      s.iceType.Load().(string),
+					MonitorCount: int(s.monitorCount.Load()),
+					MonitorIndex: int(s.activeMonitor.Load()),
 				})
 			}
 		}
@@ -423,6 +453,12 @@ func (s *Session) Close() {
 	}
 	if s.cancel != nil {
 		s.cancel()
+	}
+	if s.streamDone != nil {
+		select {
+		case <-s.streamDone:
+		case <-time.After(2 * time.Second):
+		}
 	}
 	if s.pc != nil {
 		_ = s.pc.Close()

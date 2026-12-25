@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: pocketpc-signaling
+    runtime: docker
+    plan: free
+    rootDir: signaling-server
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    envVars:
+      - key: POCKETPC_STUN_URLS
+        value: stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302
+      - key: POCKETPC_TURN_URLS
+        sync: false
+      - key: POCKETPC_TURN_SECRET
+        sync: false
+      - key: POCKETPC_TURN_TTL
+        value: "3600"

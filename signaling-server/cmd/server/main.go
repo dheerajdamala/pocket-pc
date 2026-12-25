@@ -15,7 +15,14 @@ import (
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
-	addr := envOr("POCKETPC_ADDR", ":8443")
+	addr := envOr("POCKETPC_ADDR", "")
+	if addr == "" {
+		if port := os.Getenv("PORT"); port != "" {
+			addr = ":" + port
+		} else {
+			addr = ":8443"
+		}
+	}
 	tlsCert := os.Getenv("POCKETPC_TLS_CERT")
 	tlsKey := os.Getenv("POCKETPC_TLS_KEY")
 

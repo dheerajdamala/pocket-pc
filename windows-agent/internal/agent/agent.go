@@ -31,11 +31,11 @@ import (
 )
 
 type Config struct {
-	DataDir      string
-	DeviceName   string
-	SignalingURL string
-	AutoApprove  bool
-	TargetFPS    int
+	DataDir         string
+	DeviceName      string
+	SignalingURL    string
+	RequireApproval bool // If true, prompt owner [y/N] on stdin even for paired devices
+	TargetFPS       int
 }
 
 type SessionSDP struct {
@@ -312,14 +312,18 @@ func (a *Agent) handleSessionOffer(env signaling.Envelope) {
 	}
 
 	a.mu.Lock()
+	var oldSessions []*rtc.Session
 	for id, old := range a.sessions {
 		if old.PeerID == dev.DeviceID {
-			old.Close()
+			oldSessions = append(oldSessions, old)
 			delete(a.sessions, id)
 		}
 	}
 	a.sessions[offer.SessionID] = sess
 	a.mu.Unlock()
+	for _, old := range oldSessions {
+		old.Close()
+	}
 
 	ansPayload := a.signSessionSDP(offer.SessionID, answerSDP, "answer")
 	ansBytes, _ := json.Marshal(ansPayload)
@@ -423,7 +427,8 @@ func (a *Agent) signSessionSDP(sessionID, sdp, sdpType string) SessionSDP {
 }
 
 func (a *Agent) requestOwnerConsent(dev *allowlist.Device) bool {
-	if a.cfg.AutoApprove {
+	if !a.cfg.RequireApproval {
+		a.logger.Info("auto-approved paired device session", "device_name", dev.DeviceName, "device_id", dev.DeviceID)
 		return true
 	}
 	fmt.Printf("\n[PocketPC] Incoming remote desktop request from %s (%s). Allow? [y/N]: ", dev.DeviceName, dev.DeviceID)

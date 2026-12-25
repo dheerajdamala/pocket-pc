@@ -24,10 +24,13 @@ fun PocketPCApp(viewModel: MainViewModel) {
     val termState by viewModel.terminalState.collectAsState()
     val appsState by viewModel.appsState.collectAsState()
     val systemState by viewModel.systemState.collectAsState()
+    var showNavDuringStream by remember { mutableStateOf(false) }
+
+    val hideChrome = state.selectedTab == NavTab.DESKTOP && state.videoTrack != null && !showNavDuringStream
 
     Scaffold(
         topBar = {
-            if (state.selectedTab != NavTab.DESKTOP || state.videoTrack == null) {
+            if (!hideChrome) {
                 TopAppBar(
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -52,7 +55,7 @@ fun PocketPCApp(viewModel: MainViewModel) {
             }
         },
         bottomBar = {
-            if (state.selectedTab != NavTab.DESKTOP || state.videoTrack == null) {
+            if (!hideChrome) {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     NavTab.entries.forEach { tab ->
                         val icon = when (tab) {
@@ -81,12 +84,31 @@ fun PocketPCApp(viewModel: MainViewModel) {
                     .padding(padding)
             ) {
                 if (state.videoTrack == null) {
-                    Box(modifier = Modifier.padding(16.dp)) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         HomeStatusCard(
                             state = state,
                             onConnectClick = { viewModel.toggleConnect() },
                             onPairClick = { viewModel.setShowPairDialog(true) }
                         )
+                        state.statusMessage?.let { msg ->
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = msg,
+                                    modifier = Modifier.padding(10.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
                 DesktopScreen(
@@ -103,7 +125,9 @@ fun PocketPCApp(viewModel: MainViewModel) {
                     onMouseScroll = { dx, dy -> viewModel.sendMouseScroll(dx, dy) },
                     onKeyChar = { ch -> viewModel.sendKeyChar(ch) },
                     onKeyVK = { vk -> viewModel.sendKeyVK(vk) },
-                    onShortcut = { combo -> viewModel.sendShortcut(combo) }
+                    onShortcut = { combo -> viewModel.sendShortcut(combo) },
+                    onSelectMonitor = { idx -> viewModel.selectMonitor(idx) },
+                    onToggleNav = { showNavDuringStream = !showNavDuringStream }
                 )
             }
         } else if (state.selectedTab == NavTab.FILES) {
@@ -133,7 +157,8 @@ fun PocketPCApp(viewModel: MainViewModel) {
                     onDelete = { viewModel.filesDelete(it) },
                     onUploadUris = { viewModel.filesUploadUris(it) },
                     onDownloadToUri = { r, u -> viewModel.filesDownloadToUri(r, u) },
-                    onCancelTransfer = { viewModel.filesCancelTransfer(it) }
+                    onCancelTransfer = { viewModel.filesCancelTransfer(it) },
+                    onConnectClick = { viewModel.startRemoteDesktop() }
                 )
             }
         } else if (state.selectedTab == NavTab.TERMINAL) {
@@ -151,7 +176,8 @@ fun PocketPCApp(viewModel: MainViewModel) {
                     onSendCommand = { c, nl -> viewModel.termSendCommand(c, nl) },
                     onInterrupt = { viewModel.termInterrupt() },
                     onClear = { viewModel.termClear() },
-                    onSetFontSize = { viewModel.termSetFontSize(it) }
+                    onSetFontSize = { viewModel.termSetFontSize(it) },
+                    onConnectClick = { viewModel.startRemoteDesktop() }
                 )
             }
         } else if (state.selectedTab == NavTab.APPLICATIONS) {
@@ -167,7 +193,8 @@ fun PocketPCApp(viewModel: MainViewModel) {
                     onRefreshProcesses = { q, s -> viewModel.appsRefreshProcesses(q, s) },
                     onLaunchApp = { viewModel.appsLaunch(it) },
                     onWindowAction = { pid, act -> viewModel.appsWindowAction(pid, act) },
-                    onTerminateProcess = { viewModel.appsTerminateProcess(it) }
+                    onTerminateProcess = { viewModel.appsTerminateProcess(it) },
+                    onConnectClick = { viewModel.startRemoteDesktop() }
                 )
             }
         } else if (state.selectedTab == NavTab.SYSTEM) {
@@ -181,12 +208,14 @@ fun PocketPCApp(viewModel: MainViewModel) {
                     channelOpen = state.systemChannelOpen,
                     onRefreshSnapshot = { viewModel.sysRefreshSnapshot() },
                     onSetProfile = { viewModel.sysSetProfile(it) },
+                    onSetKeepAwake = { viewModel.sysSetKeepAwake(it) },
                     onRefreshServices = { viewModel.sysRefreshServices(it) },
                     onControlService = { n, a -> viewModel.sysControlService(n, a) },
                     onPowerAction = { viewModel.sysPowerAction(it) },
                     onSetClipboardEnabled = { viewModel.sysSetClipboardEnabled(it) },
                     onPushClipboard = { viewModel.sysPushClipboard(it) },
-                    onPullClipboard = { viewModel.sysPullClipboard(it) }
+                    onPullClipboard = { viewModel.sysPullClipboard(it) },
+                    onConnectClick = { viewModel.startRemoteDesktop() }
                 )
             }
         } else {
@@ -219,7 +248,14 @@ fun PocketPCApp(viewModel: MainViewModel) {
                     }
                 }
 
-                PhaseModuleCard(tab = state.selectedTab, deviceId = state.deviceId)
+                PhaseModuleCard(
+                    tab = state.selectedTab,
+                    deviceId = state.deviceId,
+                    signalingUrl = state.pairedLaptop?.signalingUrl ?: "",
+                    onUpdateSignalingUrl = { viewModel.updateSignalingUrl(it) },
+                    onForgetLaptop = { viewModel.forgetLaptop() },
+                    onOpenPair = { viewModel.setShowPairDialog(true) }
+                )
             }
         }
     }
@@ -319,7 +355,17 @@ private fun MetricChip(label: String, value: String) {
 }
 
 @Composable
-private fun PhaseModuleCard(tab: NavTab, deviceId: String) {
+private fun PhaseModuleCard(
+    tab: NavTab,
+    deviceId: String,
+    signalingUrl: String,
+    onUpdateSignalingUrl: (String) -> Unit,
+    onForgetLaptop: () -> Unit,
+    onOpenPair: () -> Unit
+) {
+    var urlInput by remember(signalingUrl) { mutableStateOf(signalingUrl) }
+    var showForgetConfirm by remember { mutableStateOf(false) }
+
     Card(
         modifier = Modifier.fillMaxSize(),
         shape = RoundedCornerShape(16.dp),
@@ -329,7 +375,7 @@ private fun PhaseModuleCard(tab: NavTab, deviceId: String) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 text = tab.label,
@@ -343,16 +389,57 @@ private fun PhaseModuleCard(tab: NavTab, deviceId: String) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    HorizontalDivider()
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = { urlInput = it },
+                        label = { Text("Signaling Server URL") },
+                        placeholder = { Text("wss://pocketpc.yourdomain.com/ws") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { onUpdateSignalingUrl(urlInput) },
+                            enabled = urlInput.isNotBlank() && signalingUrl.isNotBlank(),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Save URL") }
+                        OutlinedButton(onClick = onOpenPair, modifier = Modifier.weight(1f)) {
+                            Text("Re-pair")
+                        }
+                    }
+                    if (signalingUrl.isNotBlank()) {
+                        TextButton(onClick = { showForgetConfirm = true }) {
+                            Text("Forget Paired Laptop", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
                 }
                 else -> {
                     Text(
-                        text = "${tab.label} module is scaffolded and will be activated in its dedicated phase.",
+                        text = "${tab.label} module ready.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         }
+    }
+
+    if (showForgetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showForgetConfirm = false },
+            title = { Text("Forget Laptop?") },
+            text = { Text("This removes the saved laptop identity on this phone. You will need to scan a new QR code to reconnect.") },
+            confirmButton = {
+                Button(
+                    onClick = { showForgetConfirm = false; onForgetLaptop() },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Forget") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showForgetConfirm = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 

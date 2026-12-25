@@ -48,7 +48,8 @@ fun FilesScreen(
     onDelete: (List<String>) -> Unit,
     onUploadUris: (List<Uri>) -> Unit,
     onDownloadToUri: (String, Uri) -> Unit,
-    onCancelTransfer: (String) -> Unit
+    onCancelTransfer: (String) -> Unit,
+    onConnectClick: () -> Unit = {}
 ) {
     var showNewFolderDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<RemoteFileEntry?>(null) }
@@ -83,11 +84,13 @@ fun FilesScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         if (!filesChannelOpen) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    "Connect and start a remote session on the Desktop tab to browse files.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(24.dp)
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(24.dp)) {
+                    Text(
+                        "Remote session is not active yet.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(onClick = onConnectClick) { Text("Connect to Laptop") }
+                }
             }
             return
         }

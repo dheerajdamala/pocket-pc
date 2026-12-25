@@ -112,6 +112,7 @@ func (e *H264Encoder) start(codec string) error {
 			"-preset", "ultrafast",
 			"-tune", "zerolatency",
 			"-profile:v", "baseline",
+			"-x264-params", "repeat-headers=1:keyint=15:min-keyint=15:scenecut=0",
 			"-pix_fmt", "yuv420p",
 		)
 	case "h264_nvenc":
@@ -126,7 +127,9 @@ func (e *H264Encoder) start(codec string) error {
 		"-b:v", fmt.Sprintf("%dk", e.cfg.BitrateKbps),
 		"-maxrate", fmt.Sprintf("%dk", e.cfg.BitrateKbps),
 		"-bufsize", fmt.Sprintf("%dk", e.cfg.BitrateKbps),
-		"-g", fmt.Sprintf("%d", e.cfg.FPS*2),
+		"-g", "15",
+		"-keyint_min", "15",
+		"-bf", "0",
 		"-f", "h264",
 		"pipe:1",
 	)

@@ -25,6 +25,7 @@ type ControlMessage struct {
 	Height    int      `json:"height,omitempty"`
 	FPS       int      `json:"fps,omitempty"`
 	Bitrate   int      `json:"bitrate_kbps,omitempty"`
+	Monitor   int      `json:"monitor,omitempty"`
 }
 
 // RateLimiter bounds input events per second to protect the host.
@@ -114,6 +115,10 @@ func ParseAndValidate(raw []byte) (*ControlMessage, error) {
 	case "quality_hint":
 		if msg.Width < 320 || msg.Width > 3840 || msg.Height < 240 || msg.Height > 2160 {
 			return nil, fmt.Errorf("invalid quality_hint resolution")
+		}
+	case "select_monitor":
+		if msg.Monitor < 0 || msg.Monitor > 15 {
+			return nil, fmt.Errorf("invalid monitor index: %d", msg.Monitor)
 		}
 	default:
 		return nil, fmt.Errorf("unknown control message type: %s", msg.Type)

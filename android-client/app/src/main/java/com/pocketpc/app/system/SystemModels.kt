@@ -23,7 +23,8 @@ data class SystemSnapshot(
     val osVersion: String = "—",
     val uptimeSec: Long = 0L,
     val user: String = "—",
-    val profile: String = "balanced"
+    val profile: String = "balanced",
+    val keepAwake: Boolean = false
 )
 
 data class WinServiceItem(
@@ -86,7 +87,8 @@ class SystemRepository(
                         osVersion = sys.optString("os_version", "—"),
                         uptimeSec = sys.optLong("uptime_seconds", 0L),
                         user = sys.optString("user", "—"),
-                        profile = d.optString("profile", "balanced")
+                        profile = d.optString("profile", "balanced"),
+                        keepAwake = d.optBoolean("keep_awake", false)
                     ),
                     loading = false
                 )
@@ -100,6 +102,19 @@ class SystemRepository(
         try {
             webRTCClient.sendSystemRequest(requireSessionId(), "system_set_profile", JSONObject().put("profile", profile))
             refreshSnapshot()
+        } catch (e: Exception) {
+            _state.update { it.copy(errorMessage = e.message) }
+        }
+    }
+
+    suspend fun setKeepAwake(enabled: Boolean) {
+        try {
+            val resp = webRTCClient.sendSystemRequest(
+                requireSessionId(),
+                "system_set_keep_awake",
+                JSONObject().put("enabled", enabled)
+            )
+            if (resp.optBoolean("ok")) refreshSnapshot()
         } catch (e: Exception) {
             _state.update { it.copy(errorMessage = e.message) }
         }

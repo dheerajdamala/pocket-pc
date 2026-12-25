@@ -105,6 +105,7 @@ type SystemInfo struct {
 type Snapshot struct {
 	Timestamp int64              `json:"timestamp"`
 	Profile   string             `json:"profile"`
+	KeepAwake bool               `json:"keep_awake"`
 	CPU       CPUInfo            `json:"cpu"`
 	RAM       RAMInfo            `json:"ram"`
 	GPUs      []GPUInfo          `json:"gpus"`
@@ -141,6 +142,7 @@ type Service struct {
 	osVersion   string
 	gpus        []GPUInfo
 	staticReady bool
+	keepAwake   bool
 }
 
 func NewService(aud *audit.Logger) *Service {
@@ -171,8 +173,20 @@ func (s *Service) HandleMessage(peerID, expectedSessionID string, raw []byte) []
 
 func (s *Service) dispatch(peerID string, req Request) (any, string, error) {
 	switch req.Op {
+	case "system_set_keep_awake":
+		var p struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, "bad_params", err
+		}
+		err := s.SetKeepAwake(p.Enabled)
+		s.auditLog("keep_awake", peerID, outcome(err), fmt.Sprintf("enabled=%v", p.Enabled))
+		return map[string]bool{"enabled": s.KeepAwake()}, "keep_awake_error", err
+
 	case "system_snapshot":
-		return s.Snapshot(), "", nil
+		snap := s.Snapshot()
+		return snap, "", nil
 
 	case "system_set_profile":
 		var p struct {
@@ -259,6 +273,7 @@ func (s *Service) Snapshot() Snapshot {
 	return Snapshot{
 		Timestamp: time.Now().Unix(),
 		Profile:   prof,
+		KeepAwake: s.KeepAwake(),
 		CPU: CPUInfo{
 			Model:        model,
 			Cores:        runtime.NumCPU(),

@@ -24,12 +24,14 @@ fun SystemScreen(
     channelOpen: Boolean,
     onRefreshSnapshot: () -> Unit,
     onSetProfile: (String) -> Unit,
+    onSetKeepAwake: (Boolean) -> Unit = {},
     onRefreshServices: (String) -> Unit,
     onControlService: (String, String) -> Unit,
     onPowerAction: (String) -> Unit,
     onSetClipboardEnabled: (Boolean) -> Unit,
     onPushClipboard: (String) -> Unit,
-    onPullClipboard: ((String) -> Unit) -> Unit
+    onPullClipboard: ((String) -> Unit) -> Unit,
+    onConnectClick: () -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     var pendingPowerAction by remember { mutableStateOf<String?>(null) }
@@ -43,11 +45,13 @@ fun SystemScreen(
 
     if (!channelOpen) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(
-                "Connect and start a remote session on the Desktop tab to view system telemetry.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(24.dp)
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(24.dp)) {
+                Text(
+                    "Remote session is not active yet.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(onClick = onConnectClick) { Text("Connect to Laptop") }
+            }
         }
         return
     }
@@ -90,6 +94,10 @@ fun SystemScreen(
                             listOf("low_power" to "Low", "balanced" to "Balanced", "high_detail" to "High").forEach { (id, label) ->
                                 FilterChip(selected = snap.profile == id, onClick = { onSetProfile(id) }, label = { Text(label) })
                             }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Keep Laptop Awake", style = MaterialTheme.typography.bodyMedium)
+                            Switch(checked = snap.keepAwake, onCheckedChange = onSetKeepAwake)
                         }
                     } else {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
