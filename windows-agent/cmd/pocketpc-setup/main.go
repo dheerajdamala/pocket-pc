@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -19,7 +20,12 @@ var agentBinary []byte
 
 var (
 	user32         = syscall.NewLazyDLL("user32.dll")
+	shell32        = syscall.NewLazyDLL("shell32.dll")
+	ole32          = syscall.NewLazyDLL("ole32.dll")
 	procMessageBox = user32.NewProc("MessageBoxW")
+	procBrowseDir  = shell32.NewProc("SHBrowseForFolderW")
+	procPathFromID = shell32.NewProc("SHGetPathFromIDListW")
+	procCoTaskFree = ole32.NewProc("CoTaskMemFree")
 )
 
 const (
@@ -29,7 +35,21 @@ const (
 	mbIconError       = 0x00000010
 	mbIconQuestion    = 0x00000020
 	idYes             = 6
+	bifReturnOnlyDirs = 0x0001
+	bifNewDialogStyle = 0x0040
+	maxPath           = 260
 )
+
+type browseInfo struct {
+	HwndOwner      uintptr
+	PidlRoot       uintptr
+	PszDisplayName *uint16
+	LpszTitle      *uint16
+	UlFlags        uint32
+	Lpfn           uintptr
+	LParam         uintptr
+	IImage         int32
+}
 
 func msgBox(title, text string, flags uintptr) uintptr {
 	t, _ := syscall.UTF16PtrFromString(title)
@@ -38,14 +58,63 @@ func msgBox(title, text string, flags uintptr) uintptr {
 	return r1
 }
 
+func pickInstallFolder(defaultDir string) (string, bool) {
+	choice := msgBox(
+		"PocketPC Setup — Install Location",
+		fmt.Sprintf("Default install location:\n%s\n\nClick YES to install here, or NO to choose a custom folder.", defaultDir),
+		mbYesNo|mbIconQuestion,
+	)
+	if choice == idYes {
+		return defaultDir, true
+	}
+
+	title, _ := syscall.UTF16PtrFromString("Choose where to install PocketPC")
+	displayBuf := make([]uint16, maxPath)
+	bi := browseInfo{
+		PszDisplayName: &displayBuf[0],
+		LpszTitle:      title,
+		UlFlags:        bifReturnOnlyDirs | bifNewDialogStyle,
+	}
+	pidl, _, _ := procBrowseDir.Call(uintptr(unsafe.Pointer(&bi)))
+	if pidl == 0 {
+		return "", false
+	}
+	defer procCoTaskFree.Call(pidl)
+
+	pathBuf := make([]uint16, maxPath)
+	ok, _, _ := procPathFromID.Call(pidl, uintptr(unsafe.Pointer(&pathBuf[0])))
+	if ok == 0 {
+		return "", false
+	}
+	chosen := strings.TrimSpace(syscall.UTF16ToString(pathBuf))
+	if chosen == "" {
+		return "", false
+	}
+	return filepath.Join(chosen, "PocketPC"), true
+}
+
+func createShortcut(lnkPath, targetExe, args, workDir string) {
+	ps := fmt.Sprintf(
+		`$s=(New-Object -COM WScript.Shell).CreateShortcut('%s');$s.TargetPath='%s';$s.Arguments='%s';$s.WorkingDirectory='%s';$s.Save()`,
+		strings.ReplaceAll(lnkPath, "'", "''"),
+		strings.ReplaceAll(targetExe, "'", "''"),
+		strings.ReplaceAll(args, "'", "''"),
+		strings.ReplaceAll(workDir, "'", "''"),
+	)
+	cmd := exec.Command("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	_ = cmd.Run()
+}
+
 func main() {
 	answer := msgBox(
 		"PocketPC Setup",
-		"Install PocketPC Agent on this Windows PC?\n\n"+
-			"• Installs to your user folder (%LOCALAPPDATA%\\PocketPC)\n"+
-			"• Runs in the background only for paired Android devices\n"+
+		"Welcome to PocketPC Setup!\n\n"+
+			"• Installs the PocketPC Windows app & background agent\n"+
+			"• Creates Desktop & Start Menu shortcuts\n"+
+			"• Opens the PocketPC control app with one-click QR pairing\n"+
 			"• Does NOT disable Windows Defender, Firewall, or UAC\n\n"+
-			"Click Yes to install, or No to cancel.",
+			"Click Yes to continue, or No to cancel.",
 		mbYesNo|mbIconQuestion,
 	)
 	if answer != idYes {
@@ -57,20 +126,32 @@ func main() {
 		msgBox("PocketPC Setup", "Could not locate LOCALAPPDATA directory.", mbOK|mbIconError)
 		os.Exit(1)
 	}
-	installDir := filepath.Join(localApp, "PocketPC")
+	defaultDir := filepath.Join(localApp, "PocketPC")
+	installDir, ok := pickInstallFolder(defaultDir)
+	if !ok {
+		return
+	}
 	if err := os.MkdirAll(installDir, 0o755); err != nil {
 		msgBox("PocketPC Setup", fmt.Sprintf("Failed to create folder:\n%v", err), mbOK|mbIconError)
 		os.Exit(1)
 	}
 
-	// Stop any running agent before overwriting
+	// Stop any running agent and wait briefly for Windows to release the file handle
 	stopCmd := exec.Command("taskkill", "/F", "/IM", "pocketpc-agent.exe")
 	stopCmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	_ = stopCmd.Run()
 
 	agentPath := filepath.Join(installDir, "pocketpc-agent.exe")
-	if err := os.WriteFile(agentPath, agentBinary, 0o755); err != nil {
-		msgBox("PocketPC Setup", fmt.Sprintf("Failed to write pocketpc-agent.exe:\n%v", err), mbOK|mbIconError)
+	var writeErr error
+	for i := 0; i < 6; i++ {
+		writeErr = os.WriteFile(agentPath, agentBinary, 0o755)
+		if writeErr == nil {
+			break
+		}
+		_ = exec.Command("timeout", "/T", "1", "/NOBREAK").Run()
+	}
+	if writeErr != nil {
+		msgBox("PocketPC Setup", fmt.Sprintf("Failed to write pocketpc-agent.exe:\n%v", writeErr), mbOK|mbIconError)
 		os.Exit(1)
 	}
 
@@ -78,15 +159,25 @@ func main() {
 	sigURL := "wss://pocketpc-signaling.onrender.com/ws"
 	cfgPath := filepath.Join(installDir, "signaling_url.txt")
 	if data, err := os.ReadFile(cfgPath); err == nil && len(data) > 0 && string(data) != "ws://10.147.171.252:8443/ws" {
-		sigURL = string(data)
+		sigURL = strings.TrimSpace(string(data))
 	} else {
 		_ = os.WriteFile(cfgPath, []byte(sigURL), 0o644)
 	}
 
+	// Create Desktop & Start Menu shortcuts so user can launch the PocketPC app anytime
+	uiArgs := fmt.Sprintf(`--ui --signaling "%s"`, sigURL)
+	if userProfile := os.Getenv("USERPROFILE"); userProfile != "" {
+		createShortcut(filepath.Join(userProfile, "Desktop", "PocketPC.lnk"), agentPath, uiArgs, installDir)
+	}
+	if appData := os.Getenv("APPDATA"); appData != "" {
+		programsDir := filepath.Join(appData, "Microsoft", "Windows", "Start Menu", "Programs")
+		createShortcut(filepath.Join(programsDir, "PocketPC.lnk"), agentPath, uiArgs, installDir)
+	}
+
 	autoStart := msgBox(
 		"PocketPC Auto-Start",
-		"Start PocketPC automatically whenever you sign into Windows?\n\n"+
-			"You can disable this anytime by running uninstall.ps1.",
+		"Start PocketPC automatically in the background whenever you sign into Windows?\n\n"+
+			"You can open the PocketPC control app anytime from your Desktop or Start Menu.",
 		mbYesNo|mbIconQuestion,
 	) == idYes
 
@@ -98,18 +189,17 @@ func main() {
 		}
 	}
 
-	// On first run, open the PocketPC Control UI window directly (with one-click Show Pairing QR button!).
-	// On future Windows logins, HKCU\...\Run launches silently in the background.
+	// Launch PocketPC control app window immediately
 	startCmd := exec.Command(agentPath, "--ui", "--signaling", sigURL)
 	startCmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if err := startCmd.Start(); err != nil {
-		msgBox("PocketPC Setup", fmt.Sprintf("Installed, but failed to start agent:\n%v", err), mbOK|mbIconError)
+		msgBox("PocketPC Setup", fmt.Sprintf("Installed, but failed to launch app:\n%v", err), mbOK|mbIconError)
 		os.Exit(1)
 	}
 
-	msg := fmt.Sprintf("PocketPC is installed and running!\n\n"+
-		"Location: %s\nSignaling: %s\n\n"+
-		"The PocketPC control window has opened. Click \"Show Pairing QR\" to link any phone from any network worldwide!",
-		agentPath, sigURL)
-	msgBox("PocketPC Installed", msg, mbOK|mbIconInformation)
+	msgBox(
+		"PocketPC Installed",
+		fmt.Sprintf("PocketPC is installed and open!\n\nLocation: %s\nDesktop & Start Menu shortcuts created.\n\nClick \"Show Pairing QR\" inside the app to link any phone worldwide!", installDir),
+		mbOK|mbIconInformation,
+	)
 }
