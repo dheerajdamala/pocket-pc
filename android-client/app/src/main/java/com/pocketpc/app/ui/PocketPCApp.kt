@@ -1,6 +1,8 @@
 package com.pocketpc.app.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +19,8 @@ import androidx.compose.ui.unit.dp
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.pocketpc.app.signaling.ConnectionState
+import com.pocketpc.app.updater.AppUpdater
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -452,6 +456,37 @@ private fun PhaseModuleCard(
                             Text("Require biometric unlock (saved preference)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(checked = bioChecked, onCheckedChange = { bioChecked = it; onToggleBiometric(it) })
+                    }
+                    HorizontalDivider()
+                    val updCtx = androidx.compose.ui.platform.LocalContext.current
+                    val updScope = rememberCoroutineScope()
+                    var updStatus by remember { mutableStateOf("Current version: v${AppUpdater.CURRENT_VERSION}") }
+                    var updUrl by remember { mutableStateOf("") }
+                    Text(updStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                updStatus = "Checking for updates..."
+                                updScope.launch {
+                                    try {
+                                        val info = AppUpdater.checkForUpdates()
+                                        updStatus = info.message
+                                        updUrl = if (info.updateAvailable) info.downloadUrl else ""
+                                    } catch (e: Exception) {
+                                        updStatus = "Update check failed: ${e.message}"
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Check Updates") }
+                        if (updUrl.isNotBlank()) {
+                            Button(
+                                onClick = {
+                                    updCtx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updUrl)))
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Download") }
+                        }
                     }
                 }
                 else -> {

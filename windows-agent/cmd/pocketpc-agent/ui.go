@@ -16,6 +16,7 @@ import (
 
 	qrcode "github.com/skip2/go-qrcode"
 	"github.com/pocketpc/windows-agent/internal/agent"
+	"github.com/pocketpc/windows-agent/internal/updater"
 )
 
 func startLocalUI(ag *agent.Agent, signalingURL string, logger *slog.Logger) {
@@ -111,6 +112,19 @@ func startLocalUI(ag *agent.Agent, signalingURL string, logger *slog.Logger) {
 		_ = json.NewEncoder(w).Encode(map[string]bool{"revoked": ok})
 	})
 
+	mux.HandleFunc("/api/check-update", func(w http.ResponseWriter, r *http.Request) {
+		if !requireToken(w, r) {
+			return
+		}
+		res, err := updater.CheckLatest("", updater.CurrentVersion)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(res)
+	})
+
 	go func() {
 		_ = http.Serve(ln, mux)
 	}()
@@ -171,6 +185,10 @@ const uiHTML = `<!doctype html>
     <div style="font-weight:600;margin-bottom:8px;">Paired Android Devices</div>
     <div id="devices" class="muted">Loading...</div>
   </div>
+  <div class="card">
+    <button style="background:#1e293b;color:#e6edf7;" onclick="checkUpdate()">Check for Updates (v1.0.0)</button>
+    <div id="updateMsg" class="muted" style="margin-top:8px;"></div>
+  </div>
 <script>
 const TOKEN = "__POCKETPC_CSRF__";
 const HEADERS = { "X-PocketPC-Token": TOKEN, "Content-Type": "application/json" };
@@ -201,6 +219,19 @@ async function genQR() {
 async function revoke(id) {
   await fetch('/api/revoke', { method:'POST', headers: HEADERS, body: JSON.stringify({device_id:id}) });
   loadStatus();
+}
+async function checkUpdate() {
+  const el = document.getElementById('updateMsg');
+  el.textContent = 'Checking GitHub Releases...';
+  const r = await fetch('/api/check-update', { headers: HEADERS });
+  if (!r.ok) { el.textContent = 'Update check failed.'; return; }
+  const d = await r.json();
+  if (d.update_available) {
+    const link = d.setup_asset_url || d.release_url;
+    el.innerHTML = 'Update available: <b>v' + d.latest_version + '</b> — <a style="color:#4f9cf9" href="' + link + '" target="_blank">Download</a>';
+  } else {
+    el.textContent = 'Up to date (v' + d.current_version + ')';
+  }
 }
 loadStatus();
 setInterval(loadStatus, 4000);
