@@ -108,7 +108,8 @@ func ParseAndValidate(raw []byte) (*ControlMessage, error) {
 		}
 	case "shortcut":
 		switch msg.Combo {
-		case "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+z", "alt+tab", "win+d", "ctrl+shift+esc":
+		case "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+z", "alt+tab", "win+d", "ctrl+shift+esc",
+			"vol_up", "vol_down", "vol_mute", "media_play_pause", "media_next", "media_prev":
 		default:
 			return nil, fmt.Errorf("unsupported shortcut: %s", msg.Combo)
 		}

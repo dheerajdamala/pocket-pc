@@ -149,6 +149,7 @@ fun PocketPCApp(viewModel: MainViewModel) {
                     onKeyVK = { vk -> viewModel.sendKeyVK(vk) },
                     onShortcut = { combo -> viewModel.sendShortcut(combo) },
                     onSelectMonitor = { idx -> viewModel.selectMonitor(idx) },
+                    onSelectQuality = { w, h, br -> viewModel.sendQualityHint(w, h, br) },
                     onToggleNav = { showNavDuringStream = !showNavDuringStream }
                 )
             }

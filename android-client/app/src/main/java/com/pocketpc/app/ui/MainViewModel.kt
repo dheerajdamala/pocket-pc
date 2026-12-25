@@ -390,6 +390,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         })
     }
 
+    fun sendQualityHint(width: Int, height: Int, bitrateKbps: Int) {
+        webRTCClient.sendControl(JSONObject().apply {
+            put("type", "quality_hint")
+            put("width", width)
+            put("height", height)
+            put("fps", 30)
+            put("bitrate_kbps", bitrateKbps)
+        })
+    }
+
+    fun isBiometricEnabled(): Boolean = prefs.getBoolean("biometric_lock", false)
+    fun setBiometricEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("biometric_lock", enabled).apply()
+    }
+
     fun updateSignalingUrl(newUrl: String) {
         val laptop = _uiState.value.pairedLaptop ?: return
         val trimmed = newUrl.trim()

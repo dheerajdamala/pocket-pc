@@ -227,6 +227,18 @@ func (inj *Injector) shortcut(combo string) error {
 		return inj.keyEvent("press", 'D', []string{"win"})
 	case "ctrl+shift+esc":
 		return inj.keyEvent("press", vkEscape, []string{"ctrl", "shift"})
+	case "vol_mute":
+		return inj.keyEvent("press", 0xAD, nil) // VK_VOLUME_MUTE
+	case "vol_down":
+		return inj.keyEvent("press", 0xAE, nil) // VK_VOLUME_DOWN
+	case "vol_up":
+		return inj.keyEvent("press", 0xAF, nil) // VK_VOLUME_UP
+	case "media_next":
+		return inj.keyEvent("press", 0xB0, nil) // VK_MEDIA_NEXT_TRACK
+	case "media_prev":
+		return inj.keyEvent("press", 0xB1, nil) // VK_MEDIA_PREV_TRACK
+	case "media_play_pause":
+		return inj.keyEvent("press", 0xB3, nil) // VK_MEDIA_PLAY_PAUSE
 	default:
 		return fmt.Errorf("unsupported shortcut: %s", combo)
 	}

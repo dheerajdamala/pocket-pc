@@ -61,6 +61,7 @@ fun DesktopScreen(
     onKeyVK: (Int) -> Unit,
     onShortcut: (String) -> Unit,
     onSelectMonitor: (Int) -> Unit = {},
+    onSelectQuality: (Int, Int, Int) -> Unit = { _, _, _ -> },
     onToggleNav: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -425,6 +426,14 @@ fun DesktopScreen(
                             ToolbarChip("Alt+Tab") { onShortcut("alt+tab") }
                             ToolbarChip("Win+D") { onShortcut("win+d") }
                             ToolbarChip("TaskMgr") { onShortcut("ctrl+shift+esc") }
+                            ToolbarChip("720p") { onSelectQuality(1280, 720, 1800) }
+                            ToolbarChip("1080p") { onSelectQuality(1920, 1080, 3500) }
+                            ToolbarChip("Mute") { onShortcut("vol_mute") }
+                            ToolbarChip("Vol-") { onShortcut("vol_down") }
+                            ToolbarChip("Vol+") { onShortcut("vol_up") }
+                            ToolbarChip("Play/Pause") { onShortcut("media_play_pause") }
+                            ToolbarChip("Prev") { onShortcut("media_prev") }
+                            ToolbarChip("Next") { onShortcut("media_next") }
                         }
                     }
                 }

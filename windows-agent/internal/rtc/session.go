@@ -64,6 +64,8 @@ type Session struct {
 	targetMonitor atomic.Int32
 	activeMonitor atomic.Int32
 	monitorCount  atomic.Int32
+	targetMaxW    atomic.Int32
+	targetBitrate atomic.Int32
 }
 
 func NewSession(
@@ -177,6 +179,15 @@ func NewSession(
 				}
 				if ctrl.Type == "select_monitor" {
 					s.targetMonitor.Store(int32(ctrl.Monitor))
+					return
+				}
+				if ctrl.Type == "quality_hint" {
+					if ctrl.Width >= 320 && ctrl.Width <= 3840 {
+						s.targetMaxW.Store(int32(ctrl.Width))
+					}
+					if ctrl.Bitrate >= 300 && ctrl.Bitrate <= 20000 {
+						s.targetBitrate.Store(int32(ctrl.Bitrate))
+					}
 					return
 				}
 				if err := s.injector.Execute(ctrl); err != nil {
@@ -327,11 +338,13 @@ func (s *Session) streamLoop(ctx context.Context, capBackend capture.Capturer, t
 	defer capBackend.Close()
 
 	var (
-		buf     []byte
-		enc     *encoder.H264Encoder
-		curW    int
-		curH    int
-		lastLog = time.Now()
+		buf        []byte
+		enc        *encoder.H264Encoder
+		curW       int
+		curH       int
+		curMaxW    int
+		curBitrate int
+		lastLog    = time.Now()
 	)
 	defer func() {
 		if enc != nil {
@@ -371,14 +384,22 @@ func (s *Session) streamLoop(ctx context.Context, capBackend capture.Capturer, t
 				s.captureFrames.Add(1)
 			}
 
-			if enc == nil || curW != w || curH != h {
+			wantMaxW := int(s.targetMaxW.Load())
+			if wantMaxW <= 0 {
+				wantMaxW = 1920
+			}
+			wantBitrate := int(s.targetBitrate.Load())
+			if wantBitrate <= 0 {
+				wantBitrate = 3500
+			}
+			if enc == nil || curW != w || curH != h || curMaxW != wantMaxW || curBitrate != wantBitrate {
 				if enc != nil {
 					_ = enc.Close()
 				}
 				outW, outH := w, h
-				if outW > 1920 {
-					outH = (outH * 1920) / outW
-					outW = 1920
+				if outW > wantMaxW {
+					outH = (outH * wantMaxW) / outW
+					outW = wantMaxW
 				}
 				enc, err = encoder.NewH264Encoder(encoder.Config{
 					InWidth:     w,
@@ -386,7 +407,7 @@ func (s *Session) streamLoop(ctx context.Context, capBackend capture.Capturer, t
 					OutWidth:    outW,
 					OutHeight:   outH,
 					FPS:         targetFPS,
-					BitrateKbps: 3500,
+					BitrateKbps: wantBitrate,
 				}, s.logger, func(au []byte) {
 					s.encodeFrames.Add(1)
 					_ = s.videoTrack.WriteSample(media.Sample{
@@ -399,6 +420,7 @@ func (s *Session) streamLoop(ctx context.Context, capBackend capture.Capturer, t
 					return
 				}
 				curW, curH = w, h
+				curMaxW, curBitrate = wantMaxW, wantBitrate
 			}
 
 			if len(buf) >= w*h*4 {
