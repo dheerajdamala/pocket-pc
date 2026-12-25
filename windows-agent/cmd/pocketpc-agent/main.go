@@ -20,6 +20,7 @@ func main() {
 		signalingURL = flag.String("signaling", envOr("POCKETPC_SIGNALING_URL", "wss://pocketpc-signaling.onrender.com/ws"), "Signaling WebSocket URL")
 		deviceName   = flag.String("name", "", "Display name for this Windows laptop")
 		pairMode        = flag.Bool("pair", false, "Generate a QR code for pairing and wait for connection")
+		showUI          = flag.Bool("ui", false, "Open the PocketPC desktop control window with QR button and device list")
 		requireApproval = flag.Bool("require-approval", false, "Prompt [y/N] on stdin before allowing paired devices to connect")
 		targetFPS       = flag.Int("fps", 30, "Target remote desktop capture/encode FPS")
 		listDevices  = flag.Bool("list-devices", false, "List paired devices and exit")
@@ -84,6 +85,10 @@ func main() {
 		fmt.Println("Scan this QR code in the PocketPC Android app (valid for 120 seconds):")
 		fmt.Println(qrStr)
 		fmt.Printf("Pairing ID: %s\n\n", payload.PairingID)
+	}
+
+	if *showUI {
+		startLocalUI(ag, *signalingURL, logger)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

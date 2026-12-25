@@ -98,29 +98,18 @@ func main() {
 		}
 	}
 
-	// On first run (no paired devices yet), open pairing QR window automatically.
-	// On future logins, HKCU\...\Run launches silently in the background without --pair.
-	allowlistPath := filepath.Join(os.Getenv("APPDATA"), "PocketPC", "allowlist.json")
-	_, alErr := os.Stat(allowlistPath)
-	firstTimePair := alErr != nil
-
-	var startCmd *exec.Cmd
-	if firstTimePair {
-		startCmd = exec.Command(agentPath, "--pair", "--signaling", sigURL)
-	} else {
-		startCmd = exec.Command(agentPath, "--signaling", sigURL)
-		startCmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	}
+	// On first run, open the PocketPC Control UI window directly (with one-click Show Pairing QR button!).
+	// On future Windows logins, HKCU\...\Run launches silently in the background.
+	startCmd := exec.Command(agentPath, "--ui", "--signaling", sigURL)
+	startCmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if err := startCmd.Start(); err != nil {
 		msgBox("PocketPC Setup", fmt.Sprintf("Installed, but failed to start agent:\n%v", err), mbOK|mbIconError)
 		os.Exit(1)
 	}
 
-	msg := fmt.Sprintf("PocketPC Agent is installed!\n\nLocation: %s\nSignaling: %s\n\n", agentPath, sigURL)
-	if firstTimePair {
-		msg += "A pairing QR window has opened. Scan it ONCE with the PocketPC Android app — after that, it will remember your phone and auto-connect forever."
-	} else {
-		msg += "Your paired phone is already remembered and PocketPC is running in the background."
-	}
+	msg := fmt.Sprintf("PocketPC is installed and running!\n\n"+
+		"Location: %s\nSignaling: %s\n\n"+
+		"The PocketPC control window has opened. Click \"Show Pairing QR\" to link any phone from any network worldwide!",
+		agentPath, sigURL)
 	msgBox("PocketPC Installed", msg, mbOK|mbIconInformation)
 }
