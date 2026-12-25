@@ -56,6 +56,7 @@ data class PairedLaptop(
 data class MainUiState(
     val selectedTab: NavTab = NavTab.DESKTOP,
     val deviceId: String = "",
+    val pairedLaptops: List<PairedLaptop> = emptyList(),
     val pairedLaptop: PairedLaptop? = null,
     val signalingState: ConnectionState = ConnectionState.DISCONNECTED,
     val statusMessage: String? = null,
@@ -80,12 +81,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var lastNormX = 0.5
     private var lastNormY = 0.5
 
-    private val _uiState = MutableStateFlow(
+    private val _uiState = MutableStateFlow(run {
+        val list = loadPairedLaptops()
+        val activeId = prefs.getString("paired_active_id", null)
+        val active = list.firstOrNull { it.agentId == activeId } ?: list.firstOrNull()
         MainUiState(
             deviceId = identity.deviceId,
-            pairedLaptop = loadPairedLaptop()
+            pairedLaptops = list,
+            pairedLaptop = active
         )
-    )
+    })
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private val signalingClient = SignalingClient(
@@ -395,18 +400,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         signalingClient.connect(trimmed)
     }
 
+    fun selectLaptop(agentId: String) {
+        val target = _uiState.value.pairedLaptops.firstOrNull { it.agentId == agentId } ?: return
+        if (_uiState.value.pairedLaptop?.agentId == agentId) return
+        userDisconnected = false
+        pendingStartStream = false
+        endRemoteDesktop()
+        prefs.edit().putString("paired_active_id", agentId).apply()
+        _uiState.update { it.copy(pairedLaptop = target, statusMessage = "Switching to ${target.name}...") }
+        signalingClient.connect(target.signalingUrl)
+    }
+
     fun forgetLaptop() {
+        val removing = _uiState.value.pairedLaptop ?: return
         userDisconnected = true
         pendingStartStream = false
         endRemoteDesktop()
         signalingClient.disconnect()
-        prefs.edit()
-            .remove("paired_agent_id")
-            .remove("paired_agent_name")
-            .remove("paired_agent_pub")
-            .remove("paired_signaling_url")
-            .apply()
-        _uiState.update { it.copy(pairedLaptop = null, statusMessage = "Laptop forgotten") }
+        val remaining = _uiState.value.pairedLaptops.filterNot { it.agentId == removing.agentId }
+        val nextActive = remaining.firstOrNull()
+        savePairedLaptopsList(remaining, nextActive?.agentId)
+        _uiState.update {
+            it.copy(
+                pairedLaptops = remaining,
+                pairedLaptop = nextActive,
+                statusMessage = "Removed ${removing.name}"
+            )
+        }
+        nextActive?.let {
+            userDisconnected = false
+            signalingClient.connect(it.signalingUrl)
+        }
     }
 
     fun filesLoadDrives() { viewModelScope.launch { filesRepo.loadDrives() } }
@@ -511,8 +535,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     savePairedLaptop(laptop)
                     pendingQr = null
+                    val updatedList = _uiState.value.pairedLaptops
+                        .filterNot { it.agentId == laptop.agentId } + laptop
                     _uiState.update {
                         it.copy(
+                            pairedLaptops = updatedList,
                             pairedLaptop = laptop,
                             statusMessage = "Paired securely with ${laptop.name}"
                         )
@@ -584,20 +611,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun savePairedLaptop(laptop: PairedLaptop) {
+        val current = loadPairedLaptops().filterNot { it.agentId == laptop.agentId } + laptop
+        savePairedLaptopsList(current, laptop.agentId)
+    }
+
+    private fun savePairedLaptopsList(list: List<PairedLaptop>, activeId: String?) {
+        val arr = org.json.JSONArray()
+        list.forEach { l ->
+            arr.put(JSONObject().apply {
+                put("agent_id", l.agentId)
+                put("name", l.name)
+                put("pub_key", l.publicKey)
+                put("signaling_url", l.signalingUrl)
+            })
+        }
         prefs.edit()
-            .putString("paired_agent_id", laptop.agentId)
-            .putString("paired_agent_name", laptop.name)
-            .putString("paired_agent_pub", laptop.publicKey)
-            .putString("paired_signaling_url", laptop.signalingUrl)
+            .putString("paired_laptops_json", arr.toString())
+            .putString("paired_active_id", activeId)
             .apply()
     }
 
-    private fun loadPairedLaptop(): PairedLaptop? {
-        val id = prefs.getString("paired_agent_id", null) ?: return null
+    private fun loadPairedLaptops(): List<PairedLaptop> {
+        val json = prefs.getString("paired_laptops_json", null)
+        if (!json.isNullOrBlank()) {
+            return try {
+                val arr = org.json.JSONArray(json)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        add(
+                            PairedLaptop(
+                                agentId = o.getString("agent_id"),
+                                name = o.optString("name", "Windows PC"),
+                                publicKey = o.getString("pub_key"),
+                                signalingUrl = o.getString("signaling_url")
+                            )
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+        // Migrate legacy single-laptop preference
+        val id = prefs.getString("paired_agent_id", null) ?: return emptyList()
         val name = prefs.getString("paired_agent_name", "Windows PC") ?: "Windows PC"
-        val pub = prefs.getString("paired_agent_pub", null) ?: return null
-        val url = prefs.getString("paired_signaling_url", null) ?: return null
-        return PairedLaptop(agentId = id, name = name, publicKey = pub, signalingUrl = url)
+        val pub = prefs.getString("paired_agent_pub", null) ?: return emptyList()
+        val url = prefs.getString("paired_signaling_url", null) ?: return emptyList()
+        val migrated = listOf(PairedLaptop(agentId = id, name = name, publicKey = pub, signalingUrl = url))
+        savePairedLaptopsList(migrated, id)
+        return migrated
     }
 
     override fun onCleared() {

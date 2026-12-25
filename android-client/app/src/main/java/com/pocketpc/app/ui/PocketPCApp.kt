@@ -1,7 +1,9 @@
 package com.pocketpc.app.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -88,6 +90,26 @@ fun PocketPCApp(viewModel: MainViewModel) {
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (state.pairedLaptops.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                state.pairedLaptops.forEach { pc ->
+                                    FilterChip(
+                                        selected = pc.agentId == state.pairedLaptop?.agentId,
+                                        onClick = { viewModel.selectLaptop(pc.agentId) },
+                                        label = { Text(pc.name) },
+                                        leadingIcon = { Icon(Icons.Default.LaptopWindows, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                    )
+                                }
+                                AssistChip(
+                                    onClick = { viewModel.setShowPairDialog(true) },
+                                    label = { Text("+ Add PC") }
+                                )
+                            }
+                        }
                         HomeStatusCard(
                             state = state,
                             onConnectClick = { viewModel.toggleConnect() },
