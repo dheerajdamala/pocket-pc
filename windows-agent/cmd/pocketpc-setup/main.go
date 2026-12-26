@@ -155,6 +155,13 @@ func main() {
 		os.Exit(1)
 	}
 
+	if hasBundledFFmpeg() {
+		if err := extractFFmpeg(installDir); err != nil {
+			msgBox("PocketPC Setup", fmt.Sprintf("Failed to extract bundled ffmpeg.exe:\n%v", err), mbOK|mbIconError)
+			os.Exit(1)
+		}
+	}
+
 	// Default production signaling URL (Render TLS WebSocket)
 	sigURL := "wss://pocketpc-signaling.onrender.com/ws"
 	cfgPath := filepath.Join(installDir, "signaling_url.txt")
@@ -197,9 +204,13 @@ func main() {
 		os.Exit(1)
 	}
 
+	extra := ""
+	if hasBundledFFmpeg() {
+		extra = "\nBundled video/audio engine included (no extra installs needed)."
+	}
 	msgBox(
 		"PocketPC Installed",
-		fmt.Sprintf("PocketPC is installed and open!\n\nLocation: %s\nDesktop & Start Menu shortcuts created.\n\nClick \"Show Pairing QR\" inside the app to link any phone worldwide!", installDir),
+		fmt.Sprintf("PocketPC is installed and open!\n\nLocation: %s%s\nDesktop & Start Menu shortcuts created.\n\nClick \"Show Pairing QR\" inside the app to link any phone worldwide!", installDir, extra),
 		mbOK|mbIconInformation,
 	)
 }

@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	"github.com/pocketpc/windows-agent/internal/audit"
+	"github.com/pocketpc/windows-agent/internal/ffmpegpath"
 )
 
 type Status struct {
@@ -175,7 +176,7 @@ func (s *Service) StartCapture(deviceName string, onOpusFrame func(pkt []byte)) 
 		"pipe:1",
 	}
 
-	cmd := exec.Command("ffmpeg", args...)
+	cmd := exec.Command(ffmpegpath.Resolve(), args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -235,7 +236,7 @@ func (s *Service) Stop() {
 }
 
 func ListAudioDevices() []string {
-	cmd := exec.Command("ffmpeg", "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy")
+	cmd := exec.Command(ffmpegpath.Resolve(), "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy")
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

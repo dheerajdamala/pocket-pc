@@ -1,6 +1,7 @@
 # Binaries & build outputs
 *.exe
 *.exe~
+*.exe.gz
 *.dll
 *.so
 *.dylib

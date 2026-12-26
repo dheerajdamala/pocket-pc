@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"os/exec"
 	"sync"
+
+	"github.com/pocketpc/windows-agent/internal/ffmpegpath"
 )
 
 type Config struct {
@@ -84,7 +86,7 @@ func NewH264Encoder(cfg Config, logger *slog.Logger, onFrame func(au []byte)) (*
 }
 
 func probeEncoder(name string) bool {
-	cmd := exec.Command("ffmpeg", "-hide_banner", "-loglevel", "error",
+	cmd := exec.Command(ffmpegpath.Resolve(), "-hide_banner", "-loglevel", "error",
 		"-f", "lavfi", "-i", "color=black:s=64x64:d=0.1",
 		"-c:v", name, "-f", "null", "-")
 	return cmd.Run() == nil
@@ -134,7 +136,7 @@ func (e *H264Encoder) start(codec string) error {
 		"pipe:1",
 	)
 
-	cmd := exec.Command("ffmpeg", args...)
+	cmd := exec.Command(ffmpegpath.Resolve(), args...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
