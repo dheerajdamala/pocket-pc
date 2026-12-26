@@ -17,6 +17,7 @@ import com.pocketpc.app.system.SystemRepository
 import com.pocketpc.app.system.SystemUiState
 import com.pocketpc.app.terminal.TerminalRepository
 import com.pocketpc.app.terminal.TerminalUiState
+import com.pocketpc.app.wol.WakeOnLan
 import com.pocketpc.app.pairing.QRPayload
 import com.pocketpc.app.signaling.ConnectionState
 import com.pocketpc.app.signaling.SignalingClient
@@ -407,6 +408,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             put("fps", 30)
             put("bitrate_kbps", bitrateKbps)
         })
+    }
+
+    fun getWolMac(): String = prefs.getString("wol_mac", "") ?: ""
+    fun setWolMac(mac: String) {
+        prefs.edit().putString("wol_mac", mac.trim()).apply()
+    }
+
+    fun sendWakeOnLan(mac: String) {
+        val targetMac = mac.trim()
+        if (targetMac.isEmpty()) {
+            _uiState.update { it.copy(statusMessage = "Enter a MAC address in Settings first") }
+            return
+        }
+        setWolMac(targetMac)
+        viewModelScope.launch {
+            val res = WakeOnLan.sendMagicPacket(targetMac)
+            _uiState.update {
+                it.copy(
+                    statusMessage = if (res.isSuccess) {
+                        "Wake-on-LAN magic packet sent to $targetMac"
+                    } else {
+                        "WoL failed: ${res.exceptionOrNull()?.message}"
+                    }
+                )
+            }
+        }
     }
 
     fun isBiometricEnabled(): Boolean = prefs.getBoolean("biometric_lock", false)

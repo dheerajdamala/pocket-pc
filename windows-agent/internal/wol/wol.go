@@ -39,3 +39,20 @@ func SendMagicPacket(macStr, broadcastAddr string) error {
 	_, err = conn.Write(packet)
 	return err
 }
+
+// PrimaryMAC returns the hardware MAC address of the first up, non-loopback interface.
+func PrimaryMAC() string {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagLoopback != 0 || iface.Flags&net.FlagUp == 0 {
+			continue
+		}
+		if len(iface.HardwareAddr) == 6 {
+			return iface.HardwareAddr.String()
+		}
+	}
+	return ""
+}

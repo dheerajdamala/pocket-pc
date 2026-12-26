@@ -17,6 +17,7 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 	"github.com/pocketpc/windows-agent/internal/agent"
 	"github.com/pocketpc/windows-agent/internal/updater"
+	"github.com/pocketpc/windows-agent/internal/wol"
 )
 
 func startLocalUI(ag *agent.Agent, signalingURL string, logger *slog.Logger) {
@@ -57,6 +58,7 @@ func startLocalUI(ag *agent.Agent, signalingURL string, logger *slog.Logger) {
 			"device_name":   ag.DeviceName(),
 			"device_id":     ag.DeviceID(),
 			"signaling_url": signalingURL,
+			"mac_address":   wol.PrimaryMAC(),
 			"devices":       ag.Allowlist().List(),
 		})
 	})
@@ -197,7 +199,9 @@ async function loadStatus() {
   if (!r.ok) return;
   const d = await r.json();
   document.getElementById('info').innerHTML =
-    '<b>' + d.device_name + '</b><br>Signaling: ' + d.signaling_url + '<br>ID: ' + d.device_id;
+    '<b>' + d.device_name + '</b><br>Signaling: ' + d.signaling_url +
+    (d.mac_address ? '<br>MAC (WoL): ' + d.mac_address : '') +
+    '<br>ID: ' + d.device_id;
   const el = document.getElementById('devices');
   if (!d.devices || d.devices.length === 0) {
     el.innerHTML = 'No devices paired yet.';

@@ -279,6 +279,8 @@ fun PocketPCApp(viewModel: MainViewModel) {
                     tab = state.selectedTab,
                     deviceId = state.deviceId,
                     signalingUrl = state.pairedLaptop?.signalingUrl ?: "",
+                    wolMac = viewModel.getWolMac(),
+                    onSendWol = { viewModel.sendWakeOnLan(it) },
                     biometricEnabled = viewModel.isBiometricEnabled(),
                     onToggleBiometric = { viewModel.setBiometricEnabled(it) },
                     onUpdateSignalingUrl = { viewModel.updateSignalingUrl(it) },
@@ -388,6 +390,8 @@ private fun PhaseModuleCard(
     tab: NavTab,
     deviceId: String,
     signalingUrl: String,
+    wolMac: String,
+    onSendWol: (String) -> Unit,
     biometricEnabled: Boolean,
     onToggleBiometric: (Boolean) -> Unit,
     onUpdateSignalingUrl: (String) -> Unit,
@@ -395,6 +399,7 @@ private fun PhaseModuleCard(
     onOpenPair: () -> Unit
 ) {
     var urlInput by remember(signalingUrl) { mutableStateOf(signalingUrl) }
+    var macInput by remember(wolMac) { mutableStateOf(wolMac) }
     var bioChecked by remember(biometricEnabled) { mutableStateOf(biometricEnabled) }
     var showForgetConfirm by remember { mutableStateOf(false) }
 
@@ -445,6 +450,20 @@ private fun PhaseModuleCard(
                             Text("Forget Paired Laptop", color = MaterialTheme.colorScheme.error)
                         }
                     }
+                    HorizontalDivider()
+                    OutlinedTextField(
+                        value = macInput,
+                        onValueChange = { macInput = it },
+                        label = { Text("Wake-on-LAN MAC Address") },
+                        placeholder = { Text("AA:BB:CC:DD:EE:FF") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedButton(
+                        onClick = { onSendWol(macInput) },
+                        enabled = macInput.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Wake PC (Send Magic Packet)") }
                     HorizontalDivider()
                     Row(
                         modifier = Modifier.fillMaxWidth(),

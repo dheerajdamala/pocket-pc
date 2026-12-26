@@ -9,6 +9,7 @@
 build/
 release/
 .gradle/
+.gradle-home/
 local.properties
 *.iml
 .idea/
