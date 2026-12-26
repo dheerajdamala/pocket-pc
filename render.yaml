@@ -13,5 +13,9 @@ services:
         sync: false
       - key: POCKETPC_TURN_SECRET
         sync: false
+      - key: POCKETPC_TURN_USERNAME
+        sync: false
+      - key: POCKETPC_TURN_CREDENTIAL
+        sync: false
       - key: POCKETPC_TURN_TTL
         value: "3600"

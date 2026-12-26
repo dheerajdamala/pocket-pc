@@ -12,10 +12,12 @@ import (
 
 // Config holds STUN/TURN server parameters.
 type Config struct {
-	STUNURLs   []string
-	TURNURLs   []string
-	TURNSecret string
-	TTLSeconds int64
+	STUNURLs       []string
+	TURNURLs       []string
+	TURNSecret     string
+	TURNUsername   string
+	TURNCredential string
+	TTLSeconds     int64
 }
 
 // BuildICEServers returns STUN servers plus time-limited coturn REST credentials.
@@ -44,6 +46,12 @@ func BuildICEServers(cfg Config, deviceID string, now time.Time) []protocol.ICES
 			URLs:       cfg.TURNURLs,
 			Username:   username,
 			Credential: credential,
+		})
+	} else if len(cfg.TURNURLs) > 0 && cfg.TURNUsername != "" && cfg.TURNCredential != "" {
+		servers = append(servers, protocol.ICEServer{
+			URLs:       cfg.TURNURLs,
+			Username:   cfg.TURNUsername,
+			Credential: cfg.TURNCredential,
 		})
 	}
 

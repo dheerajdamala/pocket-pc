@@ -28,10 +28,12 @@ func main() {
 
 	ttl, _ := strconv.ParseInt(envOr("POCKETPC_TURN_TTL", "3600"), 10, 64)
 	turnCfg := turn.Config{
-		STUNURLs:   splitCSV(envOr("POCKETPC_STUN_URLS", "stun:stun.l.google.com:19302")),
-		TURNURLs:   splitCSV(os.Getenv("POCKETPC_TURN_URLS")),
-		TURNSecret: os.Getenv("POCKETPC_TURN_SECRET"),
-		TTLSeconds: ttl,
+		STUNURLs:       splitCSV(envOr("POCKETPC_STUN_URLS", "stun:stun.l.google.com:19302")),
+		TURNURLs:       splitCSV(os.Getenv("POCKETPC_TURN_URLS")),
+		TURNSecret:     os.Getenv("POCKETPC_TURN_SECRET"),
+		TURNUsername:   os.Getenv("POCKETPC_TURN_USERNAME"),
+		TURNCredential: os.Getenv("POCKETPC_TURN_CREDENTIAL"),
+		TTLSeconds:     ttl,
 	}
 
 	hub := server.NewHub(logger, turnCfg)
