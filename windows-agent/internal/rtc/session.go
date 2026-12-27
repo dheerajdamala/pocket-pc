@@ -12,6 +12,7 @@ import (
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
 	"github.com/pocketpc/windows-agent/internal/apps"
+	"github.com/pocketpc/windows-agent/internal/camera"
 	"github.com/pocketpc/windows-agent/internal/capture"
 	"github.com/pocketpc/windows-agent/internal/clipboard"
 	"github.com/pocketpc/windows-agent/internal/encoder"
@@ -32,6 +33,7 @@ type SessionStats struct {
 	ICEType      string  `json:"ice_type"`
 	MonitorCount int     `json:"monitor_count"`
 	MonitorIndex int     `json:"monitor_index"`
+	VideoSource  string  `json:"video_source,omitempty"`
 }
 
 type Session struct {
@@ -66,6 +68,9 @@ type Session struct {
 	monitorCount  atomic.Int32
 	targetMaxW    atomic.Int32
 	targetBitrate atomic.Int32
+	videoSource   atomic.Value // "desktop" or "camera"
+	cameraDevice  atomic.Value // selected DirectShow webcam name
+	camStream     *camera.Stream
 }
 
 func NewSession(
@@ -136,6 +141,8 @@ func NewSession(
 		limiter:    input.NewRateLimiter(180, 360),
 	}
 	s.iceType.Store("unknown")
+	s.videoSource.Store("desktop")
+	s.cameraDevice.Store("")
 
 	pc.OnICECandidate(func(c *webrtc.ICECandidate) {
 		if c != nil && onICECandidate != nil {
@@ -188,6 +195,23 @@ func NewSession(
 					if ctrl.Bitrate >= 300 && ctrl.Bitrate <= 20000 {
 						s.targetBitrate.Store(int32(ctrl.Bitrate))
 					}
+					return
+				}
+				if ctrl.Type == "list_cameras" {
+					devs := camera.ListDevices()
+					resp := map[string]any{
+						"type":          "cameras_list",
+						"devices":       devs,
+						"active_source": s.videoSource.Load().(string),
+						"active_camera": s.cameraDevice.Load().(string),
+					}
+					if b, err := json.Marshal(resp); err == nil {
+						_ = dc.SendText(string(b))
+					}
+					return
+				}
+				if ctrl.Type == "set_video_source" {
+					s.switchVideoSource(ctrl.Source, ctrl.Device)
 					return
 				}
 				if err := s.injector.Execute(ctrl); err != nil {
@@ -362,6 +386,31 @@ func (s *Session) streamLoop(ctx context.Context, capBackend capture.Capturer, t
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if s.videoSource.Load().(string) == "camera" {
+				if enc != nil {
+					_ = enc.Close()
+					enc = nil
+				}
+				if time.Since(lastLog) >= 2*time.Second {
+					elapsed := time.Since(lastLog).Seconds()
+					encFPS := float64(s.encodeFrames.Swap(0)) / elapsed
+					s.captureFrames.Store(0)
+					lastLog = time.Now()
+					s.sendStats(SessionStats{
+						Type:         "session_stats",
+						CaptureFPS:   encFPS,
+						EncodeFPS:    encFPS,
+						Width:        1280,
+						Height:       720,
+						Codec:        "libx264",
+						ICEType:      s.iceType.Load().(string),
+						MonitorCount: int(s.monitorCount.Load()),
+						MonitorIndex: int(s.activeMonitor.Load()),
+						VideoSource:  "camera",
+					})
+				}
+				continue
+			}
 			wantMon := int(s.targetMonitor.Load())
 			curMon := int(s.activeMonitor.Load())
 			if wantMon != curMon {
@@ -443,6 +492,7 @@ func (s *Session) streamLoop(ctx context.Context, capBackend capture.Capturer, t
 					ICEType:      s.iceType.Load().(string),
 					MonitorCount: int(s.monitorCount.Load()),
 					MonitorIndex: int(s.activeMonitor.Load()),
+					VideoSource:  "desktop",
 				})
 			}
 		}
@@ -461,6 +511,82 @@ func (s *Session) sendStats(st SessionStats) {
 	}
 }
 
+func (s *Session) switchVideoSource(source, device string) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	if s.camStream != nil {
+		_ = s.camStream.Close()
+		s.camStream = nil
+	}
+	if source == "desktop" {
+		s.videoSource.Store("desktop")
+		dc := s.controlDC
+		s.mu.Unlock()
+		if dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen {
+			if b, err := json.Marshal(map[string]any{
+				"type":          "video_source_changed",
+				"active_source": "desktop",
+			}); err == nil {
+				_ = dc.SendText(string(b))
+			}
+		}
+		return
+	}
+	s.mu.Unlock()
+
+	camFPS := 20
+	camFrameDur := time.Second / time.Duration(camFPS)
+	cs, err := camera.StartStream(camera.Config{
+		Device:      device,
+		Width:       1280,
+		FPS:         camFPS,
+		BitrateKbps: 1500,
+	}, s.logger, func(au []byte) {
+		s.encodeFrames.Add(1)
+		_ = s.videoTrack.WriteSample(media.Sample{
+			Data:     au,
+			Duration: camFrameDur,
+		})
+	})
+
+	s.mu.Lock()
+	dc := s.controlDC
+	if err != nil || s.closed {
+		if cs != nil {
+			_ = cs.Close()
+		}
+		s.videoSource.Store("desktop")
+		s.mu.Unlock()
+		if dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen && err != nil {
+			if b, mErr := json.Marshal(map[string]any{
+				"type":          "camera_error",
+				"error":         err.Error(),
+				"active_source": "desktop",
+			}); mErr == nil {
+				_ = dc.SendText(string(b))
+			}
+		}
+		return
+	}
+	s.camStream = cs
+	s.videoSource.Store("camera")
+	s.cameraDevice.Store(cs.Device())
+	s.mu.Unlock()
+
+	if dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen {
+		if b, mErr := json.Marshal(map[string]any{
+			"type":          "video_source_changed",
+			"active_source": "camera",
+			"active_camera": cs.Device(),
+		}); mErr == nil {
+			_ = dc.SendText(string(b))
+		}
+	}
+}
+
 func (s *Session) Close() {
 	s.mu.Lock()
 	if s.closed {
@@ -468,7 +594,13 @@ func (s *Session) Close() {
 		return
 	}
 	s.closed = true
+	cam := s.camStream
+	s.camStream = nil
 	s.mu.Unlock()
+
+	if cam != nil {
+		_ = cam.Close()
+	}
 
 	if s.termMgr != nil {
 		s.termMgr.CloseBySession(s.ID)

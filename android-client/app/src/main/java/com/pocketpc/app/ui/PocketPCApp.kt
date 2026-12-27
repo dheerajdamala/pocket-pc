@@ -154,6 +154,11 @@ fun PocketPCApp(viewModel: MainViewModel) {
                     onShortcut = { combo -> viewModel.sendShortcut(combo) },
                     onSelectMonitor = { idx -> viewModel.selectMonitor(idx) },
                     onSelectQuality = { w, h, br -> viewModel.sendQualityHint(w, h, br) },
+                    videoSource = state.videoSource,
+                    cameraDevices = state.cameraDevices,
+                    cameraError = state.cameraError,
+                    onListCameras = { viewModel.requestCameraList() },
+                    onSetVideoSource = { src, dev -> viewModel.setVideoSource(src, dev) },
                     onToggleNav = { showNavDuringStream = !showNavDuringStream }
                 )
             }

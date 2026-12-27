@@ -89,6 +89,7 @@ func probeEncoder(name string) bool {
 	cmd := exec.Command(ffmpegpath.Resolve(), "-hide_banner", "-loglevel", "error",
 		"-f", "lavfi", "-i", "color=black:s=64x64:d=0.1",
 		"-c:v", name, "-f", "null", "-")
+	ffmpegpath.HideWindow(cmd)
 	return cmd.Run() == nil
 }
 
@@ -137,6 +138,7 @@ func (e *H264Encoder) start(codec string) error {
 	)
 
 	cmd := exec.Command(ffmpegpath.Resolve(), args...)
+	ffmpegpath.HideWindow(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err

@@ -62,6 +62,11 @@ fun DesktopScreen(
     onShortcut: (String) -> Unit,
     onSelectMonitor: (Int) -> Unit = {},
     onSelectQuality: (Int, Int, Int) -> Unit = { _, _, _ -> },
+    videoSource: String = "desktop",
+    cameraDevices: List<String> = emptyList(),
+    cameraError: String? = null,
+    onListCameras: () -> Unit = {},
+    onSetVideoSource: (String, String) -> Unit = { _, _ -> },
     onToggleNav: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -69,7 +74,9 @@ fun DesktopScreen(
     var isLandscape by remember { mutableStateOf(false) }
     var showKeyboardBar by remember { mutableStateOf(false) }
     var showShortcuts by remember { mutableStateOf(false) }
+    var showCameraMenu by remember { mutableStateOf(false) }
     var trackpadMode by remember { mutableStateOf(false) } // Direct Touch by default
+    val isCameraMode = videoSource == "camera"
     var keyInputText by remember { mutableStateOf("") }
 
     var actualVideoW by remember { mutableIntStateOf(1920) }
@@ -156,9 +163,10 @@ fun DesktopScreen(
                                 scrollAccum = 0f
                             }
                         }
-                        .pointerInput(videoBoxSize, trackpadMode) {
+                        .pointerInput(videoBoxSize, trackpadMode, isCameraMode) {
                             detectTapGestures(
                                 onTap = { pos ->
+                                    if (isCameraMode) return@detectTapGestures
                                     if (trackpadMode) {
                                         onMouseButton("left", "click", lastTapX, lastTapY)
                                     } else if (videoBoxSize.width > 0 && videoBoxSize.height > 0) {
@@ -170,6 +178,7 @@ fun DesktopScreen(
                                     }
                                 },
                                 onDoubleTap = { pos ->
+                                    if (isCameraMode) return@detectTapGestures
                                     if (trackpadMode) {
                                         onMouseButton("left", "double_click", lastTapX, lastTapY)
                                     } else if (videoBoxSize.width > 0 && videoBoxSize.height > 0) {
@@ -181,6 +190,7 @@ fun DesktopScreen(
                                     }
                                 },
                                 onLongPress = { pos ->
+                                    if (isCameraMode) return@detectTapGestures
                                     if (trackpadMode) {
                                         onMouseButton("right", "click", lastTapX, lastTapY)
                                     } else if (videoBoxSize.width > 0 && videoBoxSize.height > 0) {
@@ -231,8 +241,8 @@ fun DesktopScreen(
                         )
                     }
 
-                    // Exact 1:1 virtual cursor overlay inside the video frame box
-                    Canvas(modifier = Modifier.fillMaxSize()) {
+                    // Exact 1:1 virtual cursor overlay inside the video frame box (desktop mode only)
+                    if (!isCameraMode) Canvas(modifier = Modifier.fillMaxSize()) {
                         val cx = lastTapX.toFloat() * size.width
                         val cy = lastTapY.toFloat() * size.height
                         val arrow = Path().apply {
@@ -288,6 +298,20 @@ fun DesktopScreen(
                     .fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                if (cameraError != null) {
+                    Surface(
+                        color = Color(0xE67F1D1D),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.padding(bottom = 4.dp, start = 12.dp, end = 12.dp)
+                    ) {
+                        Text(
+                            text = cameraError,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
                 Surface(
                     color = Color(0xCC0B1018),
                     shape = RoundedCornerShape(24.dp),
@@ -299,12 +323,51 @@ fun DesktopScreen(
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         val fpsText = if (stats != null && stats.width > 0) "${"%.0f".format(stats.encodeFps)}fps" else "Live"
+                        val statusLabel = if (!dataChannelOpen) "○ ICE" else if (isCameraMode) "● CAM" else "● $fpsText"
                         Text(
-                            text = if (dataChannelOpen) "● $fpsText" else "○ ICE",
+                            text = statusLabel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (dataChannelOpen) Color(0xFF4ADE80) else Color(0xFFFBBF24),
+                            color = if (!dataChannelOpen) Color(0xFFFBBF24) else if (isCameraMode) Color(0xFFF87171) else Color(0xFF4ADE80),
                             modifier = Modifier.padding(end = 6.dp)
                         )
+                        Box {
+                            IconButton(
+                                modifier = Modifier.size(34.dp),
+                                onClick = {
+                                    if (isCameraMode) {
+                                        onSetVideoSource("desktop", "")
+                                    } else {
+                                        onListCameras()
+                                        if (cameraDevices.size > 1) {
+                                            showCameraMenu = true
+                                        } else {
+                                            onSetVideoSource("camera", cameraDevices.firstOrNull() ?: "")
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    if (isCameraMode) Icons.Default.DesktopWindows else Icons.Default.Videocam,
+                                    contentDescription = if (isCameraMode) "Back to Desktop" else "View PC Camera",
+                                    tint = if (isCameraMode) Color(0xFFF87171) else Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showCameraMenu,
+                                onDismissRequest = { showCameraMenu = false }
+                            ) {
+                                cameraDevices.forEach { dev ->
+                                    DropdownMenuItem(
+                                        text = { Text(dev) },
+                                        onClick = {
+                                            showCameraMenu = false
+                                            onSetVideoSource("camera", dev)
+                                        }
+                                    )
+                                }
+                            }
+                        }
                         IconButton(
                             modifier = Modifier.size(34.dp),
                             onClick = {

@@ -69,7 +69,11 @@ data class MainUiState(
     val terminalChannelOpen: Boolean = false,
     val appsChannelOpen: Boolean = false,
     val systemChannelOpen: Boolean = false,
-    val desktopStats: DesktopStats? = null
+    val desktopStats: DesktopStats? = null,
+    val cameraDevices: List<String> = emptyList(),
+    val videoSource: String = "desktop",
+    val activeCamera: String = "",
+    val cameraError: String? = null
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -235,6 +239,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             webRTCClient.stats.collect { st ->
                 _uiState.update { it.copy(desktopStats = st) }
+            }
+        }
+        viewModelScope.launch {
+            webRTCClient.cameraDevices.collect { devs ->
+                _uiState.update { it.copy(cameraDevices = devs) }
+            }
+        }
+        viewModelScope.launch {
+            webRTCClient.videoSource.collect { src ->
+                _uiState.update { it.copy(videoSource = src) }
+            }
+        }
+        viewModelScope.launch {
+            webRTCClient.activeCamera.collect { cam ->
+                _uiState.update { it.copy(activeCamera = cam) }
+            }
+        }
+        viewModelScope.launch {
+            webRTCClient.cameraError.collect { err ->
+                _uiState.update { it.copy(cameraError = err) }
             }
         }
     }
@@ -407,6 +431,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             put("height", height)
             put("fps", 30)
             put("bitrate_kbps", bitrateKbps)
+        })
+    }
+
+    fun requestCameraList() {
+        webRTCClient.sendControl(JSONObject().apply {
+            put("type", "list_cameras")
+        })
+    }
+
+    fun setVideoSource(source: String, device: String = "") {
+        webRTCClient.sendControl(JSONObject().apply {
+            put("type", "set_video_source")
+            put("source", source)
+            if (device.isNotEmpty()) put("device", device)
         })
     }
 

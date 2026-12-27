@@ -25,7 +25,8 @@ data class DesktopStats(
     val codec: String = "H264",
     val iceType: String = "unknown",
     val monitorCount: Int = 1,
-    val monitorIndex: Int = 0
+    val monitorIndex: Int = 0,
+    val videoSource: String = "desktop"
 )
 
 class WebRTCClient(
@@ -73,6 +74,18 @@ class WebRTCClient(
 
     private val _stats = MutableStateFlow<DesktopStats?>(null)
     val stats: StateFlow<DesktopStats?> = _stats.asStateFlow()
+
+    private val _cameraDevices = MutableStateFlow<List<String>>(emptyList())
+    val cameraDevices: StateFlow<List<String>> = _cameraDevices.asStateFlow()
+
+    private val _videoSource = MutableStateFlow("desktop")
+    val videoSource: StateFlow<String> = _videoSource.asStateFlow()
+
+    private val _activeCamera = MutableStateFlow("")
+    val activeCamera: StateFlow<String> = _activeCamera.asStateFlow()
+
+    private val _cameraError = MutableStateFlow<String?>(null)
+    val cameraError: StateFlow<String?> = _cameraError.asStateFlow()
 
     init {
         PeerConnectionFactory.initialize(
@@ -170,17 +183,49 @@ class WebRTCClient(
                 val text = String(bytes, StandardCharsets.UTF_8)
                 try {
                     val obj = JSONObject(text)
-                    if (obj.optString("type") == "session_stats") {
-                        _stats.value = DesktopStats(
-                            captureFps = obj.optDouble("capture_fps", 0.0),
-                            encodeFps = obj.optDouble("encode_fps", 0.0),
-                            width = obj.optInt("width", 0),
-                            height = obj.optInt("height", 0),
-                            codec = obj.optString("codec", "H264"),
-                            iceType = obj.optString("ice_type", "unknown"),
-                            monitorCount = obj.optInt("monitor_count", 1),
-                            monitorIndex = obj.optInt("monitor_index", 0)
-                        )
+                    when (obj.optString("type")) {
+                        "session_stats" -> {
+                            val src = obj.optString("video_source", "desktop")
+                            _stats.value = DesktopStats(
+                                captureFps = obj.optDouble("capture_fps", 0.0),
+                                encodeFps = obj.optDouble("encode_fps", 0.0),
+                                width = obj.optInt("width", 0),
+                                height = obj.optInt("height", 0),
+                                codec = obj.optString("codec", "H264"),
+                                iceType = obj.optString("ice_type", "unknown"),
+                                monitorCount = obj.optInt("monitor_count", 1),
+                                monitorIndex = obj.optInt("monitor_index", 0),
+                                videoSource = src
+                            )
+                            _videoSource.value = src
+                        }
+                        "cameras_list" -> {
+                            val arr = obj.optJSONArray("devices")
+                            val list = mutableListOf<String>()
+                            if (arr != null) {
+                                for (i in 0 until arr.length()) {
+                                    val name = arr.optString(i)
+                                    if (name.isNotEmpty()) list.add(name)
+                                }
+                            }
+                            _cameraDevices.value = list
+                            _videoSource.value = obj.optString("active_source", _videoSource.value)
+                            _activeCamera.value = obj.optString("active_camera", _activeCamera.value)
+                            if (list.isEmpty()) {
+                                _cameraError.value = "No Windows webcam found"
+                            } else {
+                                _cameraError.value = null
+                            }
+                        }
+                        "video_source_changed" -> {
+                            _videoSource.value = obj.optString("active_source", "desktop")
+                            _activeCamera.value = obj.optString("active_camera", "")
+                            _cameraError.value = null
+                        }
+                        "camera_error" -> {
+                            _videoSource.value = obj.optString("active_source", "desktop")
+                            _cameraError.value = obj.optString("error", "Failed to start webcam")
+                        }
                     }
                 } catch (_: Exception) {}
             }
@@ -409,6 +454,9 @@ class WebRTCClient(
         _appsChannelOpen.value = false
         _systemChannelOpen.value = false
         _stats.value = null
+        _videoSource.value = "desktop"
+        _activeCamera.value = ""
+        _cameraError.value = null
         _iceState.value = PeerConnection.IceConnectionState.CLOSED
         pendingFileRequests.values.forEach { it.cancel() }
         pendingFileRequests.clear()

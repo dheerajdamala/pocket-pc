@@ -26,6 +26,8 @@ type ControlMessage struct {
 	FPS       int      `json:"fps,omitempty"`
 	Bitrate   int      `json:"bitrate_kbps,omitempty"`
 	Monitor   int      `json:"monitor,omitempty"`
+	Source    string   `json:"source,omitempty"`
+	Device    string   `json:"device,omitempty"`
 }
 
 // RateLimiter bounds input events per second to protect the host.
@@ -120,6 +122,20 @@ func ParseAndValidate(raw []byte) (*ControlMessage, error) {
 	case "select_monitor":
 		if msg.Monitor < 0 || msg.Monitor > 15 {
 			return nil, fmt.Errorf("invalid monitor index: %d", msg.Monitor)
+		}
+	case "list_cameras":
+		// no extra params
+	case "set_video_source":
+		if msg.Source != "desktop" && msg.Source != "camera" {
+			return nil, fmt.Errorf("invalid video source: %s", msg.Source)
+		}
+		if len(msg.Device) > 256 {
+			return nil, fmt.Errorf("camera device name too long")
+		}
+		for _, r := range msg.Device {
+			if r < 32 || r == '"' || r == '\n' || r == '\r' {
+				return nil, fmt.Errorf("invalid characters in camera device name")
+			}
 		}
 	default:
 		return nil, fmt.Errorf("unknown control message type: %s", msg.Type)
