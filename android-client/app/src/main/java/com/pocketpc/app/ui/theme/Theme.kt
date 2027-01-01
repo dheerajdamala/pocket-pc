@@ -11,12 +11,14 @@ private val PocketPCDarkColors = darkColorScheme(
     primaryContainer = Color(0xFF17365D),
     onPrimaryContainer = Color(0xFFD6E7FF),
     secondary = Color(0xFF38BDF8),
-    background = Color(0xFF0B1018),
-    surface = Color(0xFF121924),
-    surfaceVariant = Color(0xFF1A2433),
+    onSecondary = Color(0xFF062030),
+    background = Color(0xFF080C12),
+    surface = Color(0xFF111824),
+    surfaceVariant = Color(0xFF192334),
+    outline = Color(0xFF26344B),
     onBackground = Color(0xFFE6EDF7),
     onSurface = Color(0xFFE6EDF7),
-    onSurfaceVariant = Color(0xFF9FB0C7),
+    onSurfaceVariant = Color(0xFF8EA3BE),
     error = Color(0xFFF87171)
 )
 

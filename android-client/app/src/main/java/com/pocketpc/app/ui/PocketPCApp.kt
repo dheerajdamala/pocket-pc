@@ -3,10 +3,14 @@ package com.pocketpc.app.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -40,18 +44,53 @@ fun PocketPCApp(viewModel: MainViewModel) {
                 TopAppBar(
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.LaptopWindows,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Default.LaptopWindows,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                             Spacer(Modifier.width(10.dp))
-                            Text("PocketPC", fontWeight = FontWeight.Bold)
+                            Column {
+                                Text("PocketPC", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                val pillLabel = when (state.signalingState) {
+                                    ConnectionState.AUTHENTICATED -> "Connected"
+                                    ConnectionState.CONNECTING -> "Connecting..."
+                                    else -> "Ready"
+                                }
+                                val pillColor = when (state.signalingState) {
+                                    ConnectionState.AUTHENTICATED -> Color(0xFF4ADE80)
+                                    ConnectionState.CONNECTING -> Color(0xFFFBBF24)
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .background(pillColor, CircleShape)
+                                    )
+                                    Text(pillLabel, style = MaterialTheme.typography.labelSmall, color = pillColor)
+                                }
+                            }
                         }
                     },
                     actions = {
-                        IconButton(onClick = { viewModel.setShowPairDialog(true) }) {
-                            Icon(Icons.Default.QrCodeScanner, contentDescription = "Pair Laptop")
+                        FilledTonalIconButton(
+                            onClick = { viewModel.setShowPairDialog(true) },
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        ) {
+                            Icon(Icons.Default.QrCodeScanner, contentDescription = "Pair Laptop", modifier = Modifier.size(20.dp))
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -75,8 +114,13 @@ fun PocketPCApp(viewModel: MainViewModel) {
                         NavigationBarItem(
                             selected = state.selectedTab == tab,
                             onClick = { viewModel.selectTab(tab) },
-                            icon = { Icon(icon, contentDescription = tab.label) },
-                            label = { Text(tab.label, maxLines = 1) }
+                            icon = { Icon(icon, contentDescription = tab.label, modifier = Modifier.size(20.dp)) },
+                            label = { Text(tab.label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                            )
                         )
                     }
                 }
@@ -313,82 +357,128 @@ private fun HomeStatusCard(
     onPairClick: () -> Unit
 ) {
     val laptop = state.pairedLaptop
+    val isAuthed = state.signalingState == ConnectionState.AUTHENTICATED
+    val isOnline = laptop?.isOnline == true || isAuthed
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, if (isOnline) Color(0x554ADE80) else MaterialTheme.colorScheme.outline),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = laptop?.name ?: "No Laptop Paired",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    val onlineText = when {
-                        laptop == null -> "Tap Pair to link your Windows laptop"
-                        laptop.isOnline -> "Online"
-                        else -> "Offline"
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isOnline) Color(0x1E4ADE80) else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Default.LaptopWindows,
+                                contentDescription = null,
+                                tint = if (isOnline) Color(0xFF4ADE80) else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
                     }
-                    val statusColor = if (laptop?.isOnline == true) Color(0xFF4ADE80) else MaterialTheme.colorScheme.onSurfaceVariant
-                    Text(
-                        text = onlineText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = statusColor
-                    )
+                    Column {
+                        Text(
+                            text = laptop?.name ?: "No Laptop Paired",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        val onlineText = when {
+                            laptop == null -> "Tap Pair to link your PC"
+                            isOnline -> "Online"
+                            else -> "Offline"
+                        }
+                        val statusColor = if (isOnline) Color(0xFF4ADE80) else MaterialTheme.colorScheme.onSurfaceVariant
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(modifier = Modifier.size(7.dp).background(statusColor, CircleShape))
+                            Text(
+                                text = onlineText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = statusColor
+                            )
+                        }
+                    }
                 }
 
                 if (laptop != null) {
-                    Button(onClick = onConnectClick) {
+                    Button(
+                        onClick = onConnectClick,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        colors = if (isAuthed) {
+                            ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.16f), contentColor = MaterialTheme.colorScheme.error)
+                        } else {
+                            ButtonDefaults.buttonColors()
+                        }
+                    ) {
                         val label = when (state.signalingState) {
                             ConnectionState.AUTHENTICATED -> "Disconnect"
-                            ConnectionState.CONNECTING -> "Connecting..."
+                            ConnectionState.CONNECTING -> "Linking..."
                             else -> "Connect"
                         }
-                        Text(label)
+                        Text(label, fontWeight = FontWeight.SemiBold)
                     }
                 } else {
-                    Button(onClick = onPairClick) {
+                    Button(
+                        onClick = onPairClick,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text("Pair")
                     }
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                MetricChip("Last Seen", laptop?.lastConnection ?: "—")
-                MetricChip("Quality", laptop?.connectionQuality ?: "—")
-                MetricChip("Battery", laptop?.batteryStatus ?: "—")
+                MetricChip("Last Seen", laptop?.lastConnection ?: "—", Modifier.weight(1f))
+                MetricChip("Quality", laptop?.connectionQuality ?: "—", Modifier.weight(1f))
+                MetricChip("Battery", laptop?.batteryStatus ?: "—", Modifier.weight(1f))
             }
         }
     }
 }
 
 @Composable
-private fun MetricChip(label: String, value: String) {
-    Column {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium
-        )
+private fun MetricChip(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -412,12 +502,14 @@ private fun PhaseModuleCard(
 
     Card(
         modifier = Modifier.fillMaxSize(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
