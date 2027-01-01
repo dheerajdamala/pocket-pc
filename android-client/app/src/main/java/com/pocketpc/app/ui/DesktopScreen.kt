@@ -29,7 +29,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -69,15 +71,19 @@ fun DesktopScreen(
     onSetVideoSource: (String, String) -> Unit = { _, _ -> },
     systemAudioEnabled: Boolean = false,
     onToggleAudio: () -> Unit = {},
+    privacyMode: Boolean = false,
+    onTogglePrivacy: () -> Unit = {},
     onToggleNav: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val haptics = LocalHapticFeedback.current
     var isLandscape by remember { mutableStateOf(false) }
     var showKeyboardBar by remember { mutableStateOf(false) }
     var showShortcuts by remember { mutableStateOf(false) }
     var showCameraMenu by remember { mutableStateOf(false) }
     var trackpadMode by remember { mutableStateOf(false) } // Direct Touch by default
+    var dragMode by remember { mutableStateOf(false) } // Dedicated drag-to-select / drag-window mode
     val isCameraMode = videoSource == "camera"
     var keyInputText by remember { mutableStateOf("") }
 
@@ -134,14 +140,32 @@ fun DesktopScreen(
                     modifier = Modifier
                         .aspectRatio(videoAspect, matchHeightConstraintsFirst = isLandscape)
                         .onSizeChanged { videoBoxSize = it }
-                        .pointerInput(videoBoxSize, trackpadMode) {
+                        .pointerInput(videoBoxSize, trackpadMode, dragMode, isCameraMode) {
                             var scrollAccum = 0f
+                            var threeFingerX = 0f
+                            var threeFingerTriggered = false
+                            var dragging = false
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
+                                threeFingerX = 0f
+                                threeFingerTriggered = false
                                 do {
                                     val event = awaitPointerEvent()
                                     val pressedCount = event.changes.count { it.pressed }
-                                    if (pressedCount >= 2) {
+                                    if (pressedCount >= 3 && !isCameraMode) {
+                                        val pan = event.calculatePan()
+                                        threeFingerX += pan.x
+                                        if (!threeFingerTriggered && kotlin.math.abs(threeFingerX) >= 90f) {
+                                            threeFingerTriggered = true
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            if (threeFingerX > 0) {
+                                                onShortcut("alt+tab")
+                                            } else {
+                                                onShortcut("win+d")
+                                            }
+                                        }
+                                        event.changes.forEach { it.consume() }
+                                    } else if (pressedCount == 2) {
                                         val zoom = event.calculateZoom()
                                         val pan = event.calculatePan()
                                         if (kotlin.math.abs(zoom - 1f) <= 0.05f && kotlin.math.abs(pan.y) > 0.5f) {
@@ -153,7 +177,32 @@ fun DesktopScreen(
                                             }
                                         }
                                         event.changes.forEach { it.consume() }
-                                    } else if (pressedCount == 1 && trackpadMode) {
+                                    } else if (pressedCount == 1 && !isCameraMode && dragMode) {
+                                        val pan = event.calculatePan()
+                                        val ch = event.changes.firstOrNull { it.pressed }
+                                        if (ch != null && videoBoxSize.width > 0 && videoBoxSize.height > 0) {
+                                            val nx = if (trackpadMode) {
+                                                (lastTapX + pan.x / videoBoxSize.width).coerceIn(0.0, 1.0)
+                                            } else {
+                                                (ch.position.x / videoBoxSize.width).coerceIn(0f, 1f).toDouble()
+                                            }
+                                            val ny = if (trackpadMode) {
+                                                (lastTapY + pan.y / videoBoxSize.height).coerceIn(0.0, 1.0)
+                                            } else {
+                                                (ch.position.y / videoBoxSize.height).coerceIn(0f, 1f).toDouble()
+                                            }
+                                            lastTapX = nx; lastTapY = ny
+                                            if (!dragging) {
+                                                dragging = true
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onMouseMove(nx, ny)
+                                                onMouseButton("left", "down", nx, ny)
+                                            } else if (pan != Offset.Zero) {
+                                                onMouseMove(nx, ny)
+                                            }
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                    } else if (pressedCount == 1 && trackpadMode && !isCameraMode) {
                                         val pan = event.calculatePan()
                                         if (pan != Offset.Zero && videoBoxSize.width > 0 && videoBoxSize.height > 0) {
                                             lastTapX = (lastTapX + pan.x / videoBoxSize.width).coerceIn(0.0, 1.0)
@@ -162,13 +211,18 @@ fun DesktopScreen(
                                         }
                                     }
                                 } while (event.changes.any { it.pressed })
+                                if (dragging) {
+                                    onMouseButton("left", "up", lastTapX, lastTapY)
+                                    dragging = false
+                                }
                                 scrollAccum = 0f
                             }
                         }
-                        .pointerInput(videoBoxSize, trackpadMode, isCameraMode) {
+                        .pointerInput(videoBoxSize, trackpadMode, dragMode, isCameraMode) {
                             detectTapGestures(
                                 onTap = { pos ->
-                                    if (isCameraMode) return@detectTapGestures
+                                    if (isCameraMode || dragMode) return@detectTapGestures
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     if (trackpadMode) {
                                         onMouseButton("left", "click", lastTapX, lastTapY)
                                     } else if (videoBoxSize.width > 0 && videoBoxSize.height > 0) {
@@ -180,7 +234,8 @@ fun DesktopScreen(
                                     }
                                 },
                                 onDoubleTap = { pos ->
-                                    if (isCameraMode) return@detectTapGestures
+                                    if (isCameraMode || dragMode) return@detectTapGestures
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     if (trackpadMode) {
                                         onMouseButton("left", "double_click", lastTapX, lastTapY)
                                     } else if (videoBoxSize.width > 0 && videoBoxSize.height > 0) {
@@ -192,7 +247,8 @@ fun DesktopScreen(
                                     }
                                 },
                                 onLongPress = { pos ->
-                                    if (isCameraMode) return@detectTapGestures
+                                    if (isCameraMode || dragMode) return@detectTapGestures
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     if (trackpadMode) {
                                         onMouseButton("right", "click", lastTapX, lastTapY)
                                     } else if (videoBoxSize.width > 0 && videoBoxSize.height > 0) {
@@ -259,6 +315,37 @@ fun DesktopScreen(
                         }
                         drawPath(arrow, color = Color.Black, style = Stroke(width = 4f))
                         drawPath(arrow, color = Color.White)
+                    }
+                    // Right-edge vertical scrollbar strip in Trackpad mode for effortless one-finger scrolling
+                    if (trackpadMode && !isCameraMode) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .fillMaxHeight(0.62f)
+                                .width(22.dp)
+                                .padding(end = 4.dp)
+                                .background(Color(0x660B1018), RoundedCornerShape(12.dp))
+                                .pointerInput(Unit) {
+                                    var scrollAcc = 0f
+                                    awaitEachGesture {
+                                        awaitFirstDown(requireUnconsumed = false)
+                                        do {
+                                            val ev = awaitPointerEvent()
+                                            val dy = ev.calculatePan().y
+                                            if (kotlin.math.abs(dy) > 0.5f) {
+                                                scrollAcc += dy
+                                                if (kotlin.math.abs(scrollAcc) >= 12f) {
+                                                    val delta = (-scrollAcc * 4f).toInt().coerceIn(-240, 240)
+                                                    onMouseScroll(0, delta)
+                                                    scrollAcc = 0f
+                                                }
+                                            }
+                                            ev.changes.forEach { it.consume() }
+                                        } while (ev.changes.any { it.pressed })
+                                        scrollAcc = 0f
+                                    }
+                                }
+                        )
                     }
                 }
             }
@@ -369,6 +456,20 @@ fun DesktopScreen(
                                     )
                                 }
                             }
+                        }
+                        IconButton(
+                            modifier = Modifier.size(34.dp),
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onTogglePrivacy()
+                            }
+                        ) {
+                            Icon(
+                                if (privacyMode) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = if (privacyMode) "Show PC Screen" else "Blank PC Screen (Privacy)",
+                                tint = if (privacyMode) Color(0xFFFBBF24) else Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                         IconButton(
                             modifier = Modifier.size(34.dp),
@@ -490,6 +591,14 @@ fun DesktopScreen(
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            ToolbarChip(if (dragMode) "Drag: ON" else "Drag: OFF") {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                dragMode = !dragMode
+                            }
+                            ToolbarChip(if (privacyMode) "PC Screen: BLANK" else "PC Screen: NORMAL") {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onTogglePrivacy()
+                            }
                             ToolbarChip("R-Click") { onMouseButton("right", "click", lastTapX, lastTapY) }
                             ToolbarChip("Scroll ▲") { onMouseScroll(0, 120) }
                             ToolbarChip("Scroll ▼") { onMouseScroll(0, -120) }

@@ -74,7 +74,8 @@ data class MainUiState(
     val videoSource: String = "desktop",
     val activeCamera: String = "",
     val cameraError: String? = null,
-    val systemAudioEnabled: Boolean = false
+    val systemAudioEnabled: Boolean = false,
+    val privacyMode: Boolean = false
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -262,6 +263,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(cameraError = err) }
             }
         }
+        viewModelScope.launch {
+            webRTCClient.privacyMode.collect { enabled ->
+                _uiState.update { it.copy(privacyMode = enabled) }
+            }
+        }
     }
 
     fun selectTab(tab: NavTab) {
@@ -446,6 +452,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             put("type", "set_video_source")
             put("source", source)
             if (device.isNotEmpty()) put("device", device)
+        })
+    }
+
+    fun togglePrivacyMode() {
+        val next = !_uiState.value.privacyMode
+        webRTCClient.sendControl(JSONObject().apply {
+            put("type", "set_privacy_mode")
+            put("enabled", next)
         })
     }
 

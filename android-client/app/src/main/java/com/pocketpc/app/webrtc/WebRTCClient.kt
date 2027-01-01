@@ -90,6 +90,9 @@ class WebRTCClient(
     private val _cameraError = MutableStateFlow<String?>(null)
     val cameraError: StateFlow<String?> = _cameraError.asStateFlow()
 
+    private val _privacyMode = MutableStateFlow(false)
+    val privacyMode: StateFlow<Boolean> = _privacyMode.asStateFlow()
+
     init {
         PeerConnectionFactory.initialize(
             PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
@@ -202,6 +205,7 @@ class WebRTCClient(
                     when (obj.optString("type")) {
                         "session_stats" -> {
                             val src = obj.optString("video_source", "desktop")
+                            val priv = obj.optBoolean("privacy_mode", _privacyMode.value)
                             _stats.value = DesktopStats(
                                 captureFps = obj.optDouble("capture_fps", 0.0),
                                 encodeFps = obj.optDouble("encode_fps", 0.0),
@@ -214,6 +218,10 @@ class WebRTCClient(
                                 videoSource = src
                             )
                             _videoSource.value = src
+                            _privacyMode.value = priv
+                        }
+                        "privacy_mode_changed" -> {
+                            _privacyMode.value = obj.optBoolean("enabled", false)
                         }
                         "cameras_list" -> {
                             val arr = obj.optJSONArray("devices")
@@ -482,6 +490,7 @@ class WebRTCClient(
         _videoSource.value = "desktop"
         _activeCamera.value = ""
         _cameraError.value = null
+        _privacyMode.value = false
         _iceState.value = PeerConnection.IceConnectionState.CLOSED
         pendingFileRequests.values.forEach { it.cancel() }
         pendingFileRequests.clear()

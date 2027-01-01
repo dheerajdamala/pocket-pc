@@ -28,6 +28,7 @@ type ControlMessage struct {
 	Monitor   int      `json:"monitor,omitempty"`
 	Source    string   `json:"source,omitempty"`
 	Device    string   `json:"device,omitempty"`
+	Enabled   bool     `json:"enabled,omitempty"`
 }
 
 // RateLimiter bounds input events per second to protect the host.
@@ -137,6 +138,8 @@ func ParseAndValidate(raw []byte) (*ControlMessage, error) {
 				return nil, fmt.Errorf("invalid characters in camera device name")
 			}
 		}
+	case "set_privacy_mode":
+		// boolean enabled flag; no extra validation needed
 	default:
 		return nil, fmt.Errorf("unknown control message type: %s", msg.Type)
 	}

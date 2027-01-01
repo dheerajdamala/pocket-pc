@@ -20,6 +20,7 @@ import (
 	"github.com/pocketpc/windows-agent/internal/files"
 	"github.com/pocketpc/windows-agent/internal/input"
 	"github.com/pocketpc/windows-agent/internal/monitoring"
+	"github.com/pocketpc/windows-agent/internal/privacy"
 	"github.com/pocketpc/windows-agent/internal/signaling"
 	"github.com/pocketpc/windows-agent/internal/terminal"
 )
@@ -35,6 +36,7 @@ type SessionStats struct {
 	MonitorCount int     `json:"monitor_count"`
 	MonitorIndex int     `json:"monitor_index"`
 	VideoSource  string  `json:"video_source,omitempty"`
+	PrivacyMode  bool    `json:"privacy_mode,omitempty"`
 }
 
 type Session struct {
@@ -74,6 +76,7 @@ type Session struct {
 	videoSource   atomic.Value // "desktop" or "camera"
 	cameraDevice  atomic.Value // selected DirectShow webcam name
 	camStream     *camera.Stream
+	privacyOv     *privacy.Overlay
 }
 
 func NewSession(
@@ -157,6 +160,7 @@ func NewSession(
 		logger:     logger,
 		injector:   input.NewInjector(),
 		limiter:    input.NewRateLimiter(180, 360),
+		privacyOv:  privacy.New(),
 	}
 	s.iceType.Store("unknown")
 	s.videoSource.Store("desktop")
@@ -230,6 +234,18 @@ func NewSession(
 				}
 				if ctrl.Type == "set_video_source" {
 					s.switchVideoSource(ctrl.Source, ctrl.Device)
+					return
+				}
+				if ctrl.Type == "set_privacy_mode" {
+					if err := s.privacyOv.SetEnabled(ctrl.Enabled); err != nil {
+						logger.Warn("privacy mode toggle failed", "enabled", ctrl.Enabled, "err", err)
+					}
+					if b, mErr := json.Marshal(map[string]any{
+						"type":    "privacy_mode_changed",
+						"enabled": s.privacyOv.IsEnabled(),
+					}); mErr == nil {
+						_ = dc.SendText(string(b))
+					}
 					return
 				}
 				if err := s.injector.Execute(ctrl); err != nil {
@@ -454,6 +470,7 @@ func (s *Session) streamLoop(ctx context.Context, capBackend capture.Capturer, t
 						MonitorCount: int(s.monitorCount.Load()),
 						MonitorIndex: int(s.activeMonitor.Load()),
 						VideoSource:  "camera",
+						PrivacyMode:  s.privacyOv.IsEnabled(),
 					})
 				}
 				continue
@@ -540,6 +557,7 @@ func (s *Session) streamLoop(ctx context.Context, capBackend capture.Capturer, t
 					MonitorCount: int(s.monitorCount.Load()),
 					MonitorIndex: int(s.activeMonitor.Load()),
 					VideoSource:  "desktop",
+					PrivacyMode:  s.privacyOv.IsEnabled(),
 				})
 			}
 		}
@@ -657,6 +675,9 @@ func (s *Session) Close() {
 	}
 	if s.audioSvc != nil {
 		s.audioSvc.Stop()
+	}
+	if s.privacyOv != nil {
+		s.privacyOv.Close()
 	}
 
 	if s.termMgr != nil {

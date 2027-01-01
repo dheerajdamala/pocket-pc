@@ -205,6 +205,8 @@ fun PocketPCApp(viewModel: MainViewModel) {
                     onSetVideoSource = { src, dev -> viewModel.setVideoSource(src, dev) },
                     systemAudioEnabled = state.systemAudioEnabled,
                     onToggleAudio = { viewModel.toggleSystemAudio() },
+                    privacyMode = state.privacyMode,
+                    onTogglePrivacy = { viewModel.togglePrivacyMode() },
                     onToggleNav = { showNavDuringStream = !showNavDuringStream }
                 )
             }
