@@ -51,6 +51,9 @@ class WebRTCClient(
     private val _remoteVideoTrack = MutableStateFlow<VideoTrack?>(null)
     val remoteVideoTrack: StateFlow<VideoTrack?> = _remoteVideoTrack.asStateFlow()
 
+    private val _remoteAudioTrack = MutableStateFlow<AudioTrack?>(null)
+    val remoteAudioTrack: StateFlow<AudioTrack?> = _remoteAudioTrack.asStateFlow()
+
     private val _iceState = MutableStateFlow(PeerConnection.IceConnectionState.NEW)
     val iceState: StateFlow<PeerConnection.IceConnectionState> = _iceState.asStateFlow()
 
@@ -139,11 +142,18 @@ class WebRTCClient(
                 val track = transceiver.receiver.track()
                 if (track is VideoTrack) {
                     _remoteVideoTrack.value = track
+                } else if (track is AudioTrack) {
+                    track.setEnabled(true)
+                    _remoteAudioTrack.value = track
                 }
             }
 
             override fun onAddStream(stream: MediaStream) {
                 stream.videoTracks.firstOrNull()?.let { _remoteVideoTrack.value = it }
+                stream.audioTracks.firstOrNull()?.let {
+                    it.setEnabled(true)
+                    _remoteAudioTrack.value = it
+                }
             }
 
             override fun onSignalingChange(s: PeerConnection.SignalingState) {}
@@ -161,9 +171,15 @@ class WebRTCClient(
         }
         peerConnection = pc
 
-        // Receive-only video transceiver for desktop stream
+        // Receive-only video transceiver for desktop/camera stream
         pc.addTransceiver(
             MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,
+            RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY)
+        )
+
+        // Receive-only audio transceiver for WASAPI loopback system audio (Opus)
+        pc.addTransceiver(
+            MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO,
             RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY)
         )
 
@@ -446,8 +462,17 @@ class WebRTCClient(
         return withTimeout(timeoutMs) { deferred.await() }
     }
 
+    fun setAudioMuted(muted: Boolean) {
+        _remoteAudioTrack.value?.setEnabled(!muted)
+    }
+
+    fun setAudioVolume(volume: Double) {
+        _remoteAudioTrack.value?.setVolume(volume.coerceIn(0.0, 1.0))
+    }
+
     fun closeSession() {
         _remoteVideoTrack.value = null
+        _remoteAudioTrack.value = null
         _dataChannelOpen.value = false
         _filesChannelOpen.value = false
         _terminalChannelOpen.value = false

@@ -159,6 +159,8 @@ fun PocketPCApp(viewModel: MainViewModel) {
                     cameraError = state.cameraError,
                     onListCameras = { viewModel.requestCameraList() },
                     onSetVideoSource = { src, dev -> viewModel.setVideoSource(src, dev) },
+                    systemAudioEnabled = state.systemAudioEnabled,
+                    onToggleAudio = { viewModel.toggleSystemAudio() },
                     onToggleNav = { showNavDuringStream = !showNavDuringStream }
                 )
             }

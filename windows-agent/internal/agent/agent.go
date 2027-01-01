@@ -19,6 +19,7 @@ import (
 	"github.com/pion/webrtc/v4"
 	"github.com/pocketpc/windows-agent/internal/allowlist"
 	"github.com/pocketpc/windows-agent/internal/apps"
+	"github.com/pocketpc/windows-agent/internal/audio"
 	"github.com/pocketpc/windows-agent/internal/audit"
 	"github.com/pocketpc/windows-agent/internal/clipboard"
 	"github.com/pocketpc/windows-agent/internal/files"
@@ -65,6 +66,7 @@ type Agent struct {
 	appsSvc   *apps.Service
 	monSvc    *monitoring.Service
 	clipSvc   *clipboard.Service
+	audioSvc  *audio.Service
 	logger    *slog.Logger
 	sigClient *signaling.Client
 
@@ -114,6 +116,7 @@ func New(cfg Config, logger *slog.Logger) (*Agent, error) {
 		appsSvc:    apps.NewService(aud),
 		monSvc:     monitoring.NewService(aud),
 		clipSvc:    clipboard.NewService(false, aud),
+		audioSvc:   audio.NewService(logger, aud),
 		logger:     logger,
 		sessions:   make(map[string]*rtc.Session),
 		seenNonces: make(map[string]time.Time),
@@ -303,6 +306,7 @@ func (a *Agent) handleSessionOffer(env signaling.Envelope) {
 		a.sendSessionReject(env.From, env.ID, offer.SessionID, "webrtc_init_failed")
 		return
 	}
+	sess.SetAudioService(a.audioSvc)
 
 	answerSDP, err := sess.AcceptOffer(offer.SDP)
 	if err != nil {

@@ -67,6 +67,8 @@ fun DesktopScreen(
     cameraError: String? = null,
     onListCameras: () -> Unit = {},
     onSetVideoSource: (String, String) -> Unit = { _, _ -> },
+    systemAudioEnabled: Boolean = false,
+    onToggleAudio: () -> Unit = {},
     onToggleNav: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -367,6 +369,17 @@ fun DesktopScreen(
                                     )
                                 }
                             }
+                        }
+                        IconButton(
+                            modifier = Modifier.size(34.dp),
+                            onClick = onToggleAudio
+                        ) {
+                            Icon(
+                                if (systemAudioEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
+                                contentDescription = if (systemAudioEnabled) "Mute PC Audio" else "Enable PC Audio",
+                                tint = if (systemAudioEnabled) Color(0xFF4ADE80) else Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                         IconButton(
                             modifier = Modifier.size(34.dp),

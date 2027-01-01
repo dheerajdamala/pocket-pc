@@ -12,6 +12,7 @@ import (
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
 	"github.com/pocketpc/windows-agent/internal/apps"
+	"github.com/pocketpc/windows-agent/internal/audio"
 	"github.com/pocketpc/windows-agent/internal/camera"
 	"github.com/pocketpc/windows-agent/internal/capture"
 	"github.com/pocketpc/windows-agent/internal/clipboard"
@@ -41,6 +42,7 @@ type Session struct {
 	PeerID     string
 	pc         *webrtc.PeerConnection
 	videoTrack *webrtc.TrackLocalStaticSample
+	audioTrack *webrtc.TrackLocalStaticSample
 	controlDC  *webrtc.DataChannel
 	filesDC    *webrtc.DataChannel
 	termDC     *webrtc.DataChannel
@@ -51,6 +53,7 @@ type Session struct {
 	appsSvc    *apps.Service
 	monSvc     *monitoring.Service
 	clipSvc    *clipboard.Service
+	audioSvc   *audio.Service
 	logger     *slog.Logger
 	injector   *input.Injector
 	limiter    *input.RateLimiter
@@ -126,11 +129,26 @@ func NewSession(
 		return nil, fmt.Errorf("AddTrack: %w", err)
 	}
 
+	audioTrack, err := webrtc.NewTrackLocalStaticSample(
+		webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2},
+		"audio",
+		"pocketpc-audio",
+	)
+	if err != nil {
+		_ = pc.Close()
+		return nil, fmt.Errorf("NewTrackLocalStaticSample(audio): %w", err)
+	}
+	if _, err := pc.AddTrack(audioTrack); err != nil {
+		_ = pc.Close()
+		return nil, fmt.Errorf("AddTrack(audio): %w", err)
+	}
+
 	s := &Session{
 		ID:         sessionID,
 		PeerID:     peerID,
 		pc:         pc,
 		videoTrack: videoTrack,
+		audioTrack: audioTrack,
 		filesSvc:   filesSvc,
 		termMgr:    termMgr,
 		appsSvc:    appsSvc,
@@ -297,6 +315,35 @@ func NewSession(
 				if len(peek.Op) >= 10 && peek.Op[:10] == "clipboard_" {
 					if s.clipSvc != nil {
 						_ = dc.SendText(string(s.clipSvc.HandleMessage(s.PeerID, s.ID, msg.Data)))
+					}
+					return
+				}
+				if len(peek.Op) >= 6 && peek.Op[:6] == "audio_" {
+					if s.audioSvc != nil {
+						resp := s.audioSvc.HandleMessage(s.PeerID, s.ID, msg.Data)
+						if peek.Op == "audio_set_enabled" {
+							if s.audioSvc.Status().Enabled {
+								if err := s.audioSvc.StartLoopbackCapture(func(pkt []byte) {
+									_ = s.audioTrack.WriteSample(media.Sample{
+										Data:     pkt,
+										Duration: 20 * time.Millisecond,
+									})
+								}); err != nil {
+									s.logger.Warn("failed to start WASAPI loopback audio", "err", err)
+									if b, mErr := json.Marshal(map[string]any{
+										"op":    "audio_set_enabled",
+										"ok":    false,
+										"error": err.Error(),
+										"data":  s.audioSvc.Status(),
+									}); mErr == nil {
+										resp = b
+									}
+								} else {
+									resp = s.audioSvc.HandleMessage(s.PeerID, s.ID, []byte(`{"op":"audio_status","session_id":"`+s.ID+`"}`))
+								}
+							}
+						}
+						_ = dc.SendText(string(resp))
 					}
 					return
 				}
@@ -587,6 +634,13 @@ func (s *Session) switchVideoSource(source, device string) {
 	}
 }
 
+// SetAudioService attaches the permission-gated WASAPI loopback audio service to the session.
+func (s *Session) SetAudioService(svc *audio.Service) {
+	s.mu.Lock()
+	s.audioSvc = svc
+	s.mu.Unlock()
+}
+
 func (s *Session) Close() {
 	s.mu.Lock()
 	if s.closed {
@@ -600,6 +654,9 @@ func (s *Session) Close() {
 
 	if cam != nil {
 		_ = cam.Close()
+	}
+	if s.audioSvc != nil {
+		s.audioSvc.Stop()
 	}
 
 	if s.termMgr != nil {

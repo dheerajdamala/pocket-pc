@@ -4,6 +4,7 @@ package audio
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -23,20 +24,26 @@ type Status struct {
 	Muted   bool     `json:"muted"`
 	Volume  float64  `json:"volume"` // 0.0 to 1.0
 	Active  bool     `json:"active"`
+	Mode    string   `json:"mode,omitempty"`
 	Device  string   `json:"device,omitempty"`
 	Devices []string `json:"devices,omitempty"`
+	Error   string   `json:"error,omitempty"`
 }
 
-// Service manages permission-gated Windows system audio capture and Opus encoding.
+// Service manages permission-gated Windows system audio capture (WASAPI loopback) and Opus encoding.
 type Service struct {
 	mu      sync.Mutex
 	enabled bool
 	muted   bool
 	volume  float64
 	active  bool
+	mode    string
 	device  string
+	lastErr string
 	cmd     *exec.Cmd
+	stdin   io.WriteCloser
 	stdout  io.ReadCloser
+	cancel  context.CancelFunc
 	logger  *slog.Logger
 	audit   *audit.Logger
 }
@@ -135,11 +142,130 @@ func (s *Service) Status() Status {
 		Muted:   s.muted,
 		Volume:  s.volume,
 		Active:  s.active,
+		Mode:    s.mode,
 		Device:  s.device,
+		Error:   s.lastErr,
 	}
 	s.mu.Unlock()
-	st.Devices = ListAudioDevices()
+	if st.Mode == "" {
+		st.Mode = "wasapi_loopback"
+	}
 	return st
+}
+
+// StartLoopbackCapture captures the default Windows render endpoint using native WASAPI loopback
+// (no Stereo Mix needed), encodes to low-latency 20ms Opus frames via bundled ffmpeg, and emits raw Opus packets.
+func (s *Service) StartLoopbackCapture(onOpusFrame func(pkt []byte)) error {
+	s.mu.Lock()
+	if !s.enabled {
+		s.mu.Unlock()
+		return fmt.Errorf("audio capture disabled by permission policy")
+	}
+	if s.active {
+		s.mu.Unlock()
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancel = cancel
+	s.active = true
+	s.mode = "wasapi_loopback"
+	s.device = "Default Output (WASAPI Loopback)"
+	s.lastErr = ""
+	s.mu.Unlock()
+
+	if s.audit != nil {
+		s.audit.Log("audio", "wasapi_loopback_started", "system", "ok", "loopback")
+	}
+
+	readyErr := make(chan error, 1)
+	go func() {
+		defer s.Stop()
+		err := runWASAPILoopback(
+			ctx,
+			func(info mixFormatInfo) error {
+				args := []string{
+					"-hide_banner", "-loglevel", "error",
+					"-f", info.FFmpegFmt,
+					"-ar", fmt.Sprintf("%d", info.SampleRate),
+					"-ac", fmt.Sprintf("%d", info.Channels),
+					"-i", "pipe:0",
+					"-ac", "2",
+					"-ar", "48000",
+					"-c:a", "libopus",
+					"-b:a", "64k",
+					"-vbr", "on",
+					"-application", "lowdelay",
+					"-frame_duration", "20",
+					"-page_duration", "20000",
+					"-f", "ogg",
+					"pipe:1",
+				}
+				cmd := exec.Command(ffmpegpath.Resolve(), args...)
+				ffmpegpath.HideWindow(cmd)
+				stdin, e1 := cmd.StdinPipe()
+				if e1 != nil {
+					readyErr <- e1
+					return e1
+				}
+				stdout, e2 := cmd.StdoutPipe()
+				if e2 != nil {
+					_ = stdin.Close()
+					readyErr <- e2
+					return e2
+				}
+				if e3 := cmd.Start(); e3 != nil {
+					_ = stdin.Close()
+					_ = stdout.Close()
+					readyErr <- fmt.Errorf("start opus encoder: %w", e3)
+					return e3
+				}
+				s.mu.Lock()
+				s.cmd = cmd
+				s.stdin = stdin
+				s.stdout = stdout
+				s.mu.Unlock()
+
+				go func() {
+					_ = readOggOpusPackets(stdout, func(pkt []byte) {
+						if onOpusFrame != nil {
+							onOpusFrame(pkt)
+						}
+					})
+				}()
+
+				s.logger.Info("WASAPI loopback audio started", "rate", info.SampleRate, "channels", info.Channels, "fmt", info.FFmpegFmt)
+				readyErr <- nil
+				return nil
+			},
+			func(pcm []byte) error {
+				s.mu.Lock()
+				stdin := s.stdin
+				s.mu.Unlock()
+				if stdin == nil {
+					return fmt.Errorf("opus encoder stdin closed")
+				}
+				_, err := stdin.Write(pcm)
+				return err
+			},
+			func() (float64, bool) {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				return s.volume, s.muted
+			},
+		)
+		if err != nil {
+			s.mu.Lock()
+			s.lastErr = err.Error()
+			s.mu.Unlock()
+			s.logger.Warn("WASAPI loopback stopped with error", "err", err)
+			select {
+			case readyErr <- err:
+			default:
+			}
+		}
+	}()
+
+	return <-readyErr
 }
 
 // StartCapture launches an ffmpeg DirectShow/WASAPI audio capture piped to Opus packets.
@@ -219,13 +345,23 @@ func (s *Service) StartCapture(deviceName string, onOpusFrame func(pkt []byte)) 
 
 func (s *Service) Stop() {
 	s.mu.Lock()
+	cancel := s.cancel
 	cmd := s.cmd
+	stdin := s.stdin
 	stdout := s.stdout
+	s.cancel = nil
 	s.cmd = nil
+	s.stdin = nil
 	s.stdout = nil
 	s.active = false
 	s.mu.Unlock()
 
+	if cancel != nil {
+		cancel()
+	}
+	if stdin != nil {
+		_ = stdin.Close()
+	}
 	if stdout != nil {
 		_ = stdout.Close()
 	}

@@ -73,7 +73,8 @@ data class MainUiState(
     val cameraDevices: List<String> = emptyList(),
     val videoSource: String = "desktop",
     val activeCamera: String = "",
-    val cameraError: String? = null
+    val cameraError: String? = null,
+    val systemAudioEnabled: Boolean = false
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -446,6 +447,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             put("source", source)
             if (device.isNotEmpty()) put("device", device)
         })
+    }
+
+    fun toggleSystemAudio() {
+        val sessId = activeSessionId ?: return
+        val next = !_uiState.value.systemAudioEnabled
+        webRTCClient.setAudioMuted(!next)
+        viewModelScope.launch {
+            try {
+                val resp = webRTCClient.sendSystemRequest(
+                    sessionId = sessId,
+                    op = "audio_set_enabled",
+                    params = JSONObject().apply { put("enabled", next) }
+                )
+                val ok = resp.optBoolean("ok", false)
+                if (ok) {
+                    val data = resp.optJSONObject("data")
+                    _uiState.update { it.copy(systemAudioEnabled = data?.optBoolean("enabled", next) ?: next) }
+                } else {
+                    _uiState.update { it.copy(systemAudioEnabled = false, statusMessage = resp.optString("error", "System audio failed")) }
+                }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(systemAudioEnabled = false, statusMessage = "System audio error: ${e.message}") }
+            }
+        }
     }
 
     fun getWolMac(): String = prefs.getString("wol_mac", "") ?: ""
